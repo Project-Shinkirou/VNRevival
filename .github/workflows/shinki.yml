@@ -1,0 +1,128 @@
+name: Publish ShinkiEMU standalone core
+
+on:
+  push:
+    tags: ['*-shinki-*']
+  pull_request:
+    branches: [shinki]
+  workflow_dispatch:
+
+concurrency:
+  group: vnrevival-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'push'
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@c612e75901bfaba6ba1ab543f3eb254d337e7c32
+    with:
+      corekit-rev: c612e75901bfaba6ba1ab543f3eb254d337e7c32
+      runner: windows-2022
+      target: x86_64-pc-windows-msvc
+      mode: standalone
+      platform-setup: true
+      plugin-id: VNRevival
+      producer: shinki-vnr-adapter
+      attribution: .shinki/attribution.json
+      about-config: .shinki/about.toml
+      upload: false
+
+  preflight:
+    if: >-
+      github.repository == 'Project-Shinkirou/VNRevival' &&
+      github.event_name == 'push' && github.event.created && !github.event.deleted &&
+      github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    env:
+      CORE_ATTRIBUTION: .shinki/attribution.json
+      CORE_BRANCH: shinki
+    outputs:
+      attribution: ${{ steps.release.outputs.attribution }}
+      matrix: ${{ steps.release.outputs.matrix }}
+      targets: ${{ steps.release.outputs.targets }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a release commit on shinki and tracked attribution
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor HEAD "refs/remotes/origin/$CORE_BRANCH"; then
+            echo '::error::The tagged commit must be on the canonical shinki branch'
+            exit 1
+          fi
+          if [[ ! -f "$CORE_ATTRIBUTION" || -L "$CORE_ATTRIBUTION" ]] ||
+             ! git ls-files --error-unmatch -- "$CORE_ATTRIBUTION" >/dev/null; then
+            echo '::error::The tagged commit must track a release-owner-reviewed .shinki/attribution.json'
+            exit 1
+          fi
+          sequence=$(jq -er --arg branch "$CORE_BRANCH" '
+            select(.adapter_branch == $branch) | .release_sequence
+            | select(type == "number" and . > 0 and . <= 9007199254740991 and floor == .)
+          ' "$CORE_ATTRIBUTION") || {
+            echo '::error::Expected canonical adapter branch and a valid release sequence in attribution'
+            exit 1
+          }
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          if [[ "$GITHUB_REF_NAME" != "$version-shinki-$sequence" ]]; then
+            echo "::error::Expected tag $version-shinki-$sequence for the tracked release identity"
+            exit 1
+          fi
+          plan=.shinki/native-release.json
+          git ls-files --error-unmatch -- "$plan" >/dev/null
+          targets=$(jq -ce --arg tag "$GITHUB_REF_NAME" '
+            select(.plugin_id == "VNRevival" and .tag == $tag) | .targets' "$plan")
+          matrix=$(jq -ce '
+            def runner:
+              if . == "x86_64-pc-windows-msvc" then "windows-2022"
+              elif . == "x86_64-unknown-linux-gnu" or endswith("-linux-android") then "ubuntu-24.04"
+              elif . == "x86_64-apple-darwin" then "macos-15-intel"
+              elif . == "aarch64-apple-darwin" or . == "aarch64-apple-ios" then "macos-15"
+              elif . == "aarch64-unknown-linux-ohos" then "windows-2025"
+              else error("unrecognized target") end;
+            {include: map({target: ., runner: runner,
+              mobile: (endswith("-apple-ios") or endswith("-linux-ohos"))})}' <<< "$targets")
+          {
+            printf 'attribution=%s\n' "$CORE_ATTRIBUTION"
+            printf 'matrix=%s\ntargets=%s\n' "$matrix" "$targets"
+          } >> "$GITHUB_OUTPUT"
+
+  stage:
+    needs: preflight
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@c612e75901bfaba6ba1ab543f3eb254d337e7c32
+    with:
+      corekit-rev: c612e75901bfaba6ba1ab543f3eb254d337e7c32
+      runner: ${{ matrix.runner }}
+      target: ${{ matrix.target }}
+      mode: ${{ matrix.mobile && 'signed-input' || 'standalone' }}
+      platform-setup: true
+      archive-signed-input: ${{ matrix.mobile }}
+      plugin-id: VNRevival
+      producer: shinki-vnr-adapter
+      attribution: ${{ needs.preflight.outputs.attribution }}
+      about-config: .shinki/about.toml
+      timeout-minutes: 330
+      upload: true
+
+  publish:
+    needs: [preflight, stage]
+    permissions:
+      contents: write
+      actions: read
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@c612e75901bfaba6ba1ab543f3eb254d337e7c32
+    with:
+      corekit-rev: c612e75901bfaba6ba1ab543f3eb254d337e7c32
+      plugin-id: VNRevival
+      attribution: ${{ needs.preflight.outputs.attribution }}
+      targets: ${{ needs.preflight.outputs.targets }}
+      artifact-pattern: '*-VNRevival-*'

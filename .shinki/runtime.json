@@ -1,0 +1,26 @@
+{
+  "display_name": "VNRevival",
+  "android_context": "optional",
+  "implementations": [
+    {
+      "plugin_id": "shinki.overflow-adv2.vnr",
+      "family_id": "overflow-adv2"
+    },
+    {
+      "plugin_id": "shinki.overflow-adv3.vnr",
+      "family_id": "overflow-adv3"
+    },
+    {
+      "plugin_id": "shinki.overflow-mainsys.vnr",
+      "family_id": "overflow-mainsys"
+    },
+    {
+      "plugin_id": "shinki.overflow-mainsystem.vnr",
+      "family_id": "overflow-mainsystem"
+    },
+    {
+      "plugin_id": "shinki.topcat-tcd3.vnr",
+      "family_id": "topcat-tcd3"
+    }
+  ]
+}

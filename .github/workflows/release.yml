@@ -1,13 +1,8 @@
 name: Release
 
-# Pushing a tag vX.Y.Z (matching the version in Cargo.toml) builds the
-# packages for Windows, Linux and macOS and creates a draft GitHub
-# release with them. Running the workflow by hand only builds the
-# packages, as artifacts of the run.
+# Upstream packaging remains manual on the adapter branch.
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

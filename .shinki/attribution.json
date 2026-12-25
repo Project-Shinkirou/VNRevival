@@ -1,0 +1,10 @@
+{
+  "adapter_branch": "shinki",
+  "release_sequence": 1,
+  "upstream_identity": {
+    "repo": "https://github.com/Yamato6/VNRevival",
+    "ref_kind": "branch",
+    "ref_name": "main",
+    "commit": "f0b738adbc373a694d81fdcdf9bc81a470c226bd"
+  }
+}

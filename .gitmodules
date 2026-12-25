@@ -1,0 +1,6 @@
+[submodule "shinki/corekit"]
+	path = shinki/corekit
+	url = https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit.git
+[submodule "shinki/formats"]
+	path = shinki/formats
+	url = https://github.com/Yamato6/VNTools-rs.git
