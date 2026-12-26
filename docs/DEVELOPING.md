@@ -588,7 +588,11 @@ recollection modes, which the submenu opens (`omake`: `FUN_10001410`,
 `FUN_10004ce0` and `FUN_10003850`, each a background and the pieces of
 a `.TEXB` sheet from the tables in `scrth.dll`, with their fades; a
 scene replayed there comes back to the recollection mode, as
-`0x10010036` does); the original's backlog
+`0x10010036` does); the original's option screen, which おぷしょん
+and the window's OPTION tab open (`setup`: state 0x118, `FUN_10015130`
+and `FUN_10014c20`; `op_back.BGD` with the pieces of `OPTMENU.TEXB`
+from `0x10043808`, the rows of `0x10043ec8`, a second's cross-fade in
+and out, the game waiting under it); the original's backlog
 (`backlog`, states 0xc8 and 0xc9: the scene under black at half
 opacity, the entries laid out around the current one as `FUN_10012990`
 does, in their characters' colours, and the bar of `BKLOG.TEXB` with
@@ -622,10 +626,19 @@ known differences are deliberate or not yet settled:
 - VNRevival's own save format; the original's saves (`SISGOnn.BIN`)
   are not read.
 - The original title only shows with *At start* set to it. Its
-  つづきから and おぷしょん open VNRevival's load and settings screens,
-  and so does the window's OPTION tab: the original's own save and
-  option screens are not drawn. Its BACKLOG tab opens the original's
-  backlog, except with high contrast on, which gets VNRevival's history.
+  つづきから opens VNRevival's load screen: the original's own save
+  screen is not drawn. Its BACKLOG tab opens the original's backlog,
+  except with high contrast on, which gets VNRevival's history.
+- The option screen shows and sets VNRevival's settings where both have
+  one: the volumes (a step `k` sets the level `2k`, as the original sets
+  `k × 20`, so its MAX is 8 of 10; a key moves 2.5 levels, as its 25),
+  文字表示速度 and 自動送りの待ち時間 (おそい, ふつう and はやい set the
+  levels 1, 5 and 10, and show levels 0–2, 3–7 and 8–10; the original
+  stores 100, 50 and 0 ms of `MESSPEED`, and 3000, 1500 and 0 ms of
+  `MESAUTOTIME`, whose left key adds 1000) and 画面サイズ (full
+  screen). 画面切替速度 is `CGWIPESPD` (1000, 500, 0), kept in
+  `options.json`. 詳細設定画面へ, which opened the setup program's
+  dialog, opens VNRevival's settings.
 - The keys of the extras' screens move as the original's do, and Enter
   picks what they are on, as a click would; the original's Enter only
   opens a CG. The recollection mode's left key looks for the previous
@@ -669,8 +682,8 @@ sets her count to 美織's plus one (`730mi`), and her ending then never
 comes. `the_staff_roll_runs_to_the_logo`, `every_scene_replays_to_its_end`
 and `every_gallery_picture_and_track_is_there` check the rest of the
 extras and the ending, `the_titles_extras_are_the_originals` the
-original's extras screens, and `the_backlog_shows_the_history` the
-backlog.
+original's extras screens, `the_option_screen_is_the_originals` its
+option screen, and `the_backlog_shows_the_history` the backlog.
 
 ## ぷれじゃ〜ボックス: what is implemented
 

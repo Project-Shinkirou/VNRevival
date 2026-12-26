@@ -49,6 +49,7 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] Hide the pointer while the opening movie plays, as the original does
 - [x] Screenshots of the game's own screens in `mainsystem_interface_tour`
 - [x] おたのしみ opens the original's own CG, sound and recollection modes (D35)
+- [x] おぷしょん and the window's OPTION open the original's option screen (D35)
 
 ### ぷれじゃ〜ボックス — OverflowADV2 build 201 (`vnr-pbox`)
 - [x] Crate and detection; Pure Mail's backend leaves the folder to this one

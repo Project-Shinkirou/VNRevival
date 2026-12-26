@@ -928,6 +928,14 @@ mod tests {
         shoot(&canvas, "title-cg-mode");
         vnr_core::run_headless(&mut shell, &mixer, 150, &[(0, key(Key::Escape))]);
         assert!(shell.session().at_title() && !shell.session().own_screen());
+        // The original's option screen (おぷしょん, the 3rd button, past
+        // the cover); Escape goes back to the title.
+        vnr_core::run_headless(&mut shell, &mixer, 60, &[(0, click(640, 200))]);
+        let canvas = vnr_core::run_headless(&mut shell, &mixer, 90, &[(0, click(640, 520))]);
+        assert!(shell.session().own_screen(), "no option screen");
+        shoot(&canvas, "title-options");
+        vnr_core::run_headless(&mut shell, &mixer, 90, &[(0, key(Key::Escape))]);
+        assert!(shell.session().at_title() && !shell.session().own_screen());
         settings.start = vnr_core::settings::StartScreen::Universal;
         shell.set_settings(settings);
 

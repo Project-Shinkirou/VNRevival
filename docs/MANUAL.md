@@ -118,7 +118,7 @@ extras button in the original: open the pause menu over it and choose
 妹でいこう！'s own title starts, as the original, with the Overflow logo
 (a click shortens it) and the cover; a click on the cover shows the
 menu. つづきから opens VNRevival's load screen once there is a save,
-おぷしょん VNRevival's settings, and おたのしみ, which appears once you
+おぷしょん the game's own option screen, and おたのしみ, which appears once you
 have finished the game (or with *Unlock this game's extras*), leads to
 the game's own CG, sound and recollection modes. The CG mode shows the
 pictures twelve a page (click one to see it full screen, click again to
@@ -181,9 +181,14 @@ already finished once.
 
 In **妹でいこう！** the tabs above the message window work as in the
 original: BACKLOG opens the original's backlog, SKIP turns skipping on and off,
-AUTO MODE turns auto mode on and off, OPTION opens the settings, and the
-round button at the top right hides the window until the next click. The
-orb at the bottom right turns while the game waits for you.
+AUTO MODE turns auto mode on and off, OPTION opens the game's own option
+screen, and the round button at the top right hides the window until the
+next click. The orb at the bottom right turns while the game waits for you.
+
+The game's option screen sets the volumes, the text speed, the speed of
+the transitions, the wait of auto mode and full screen; the same settings
+change in VNRevival's *Settings*, and 詳細設定画面へ opens them. EXIT, a
+right click or Escape goes back.
 
 ## Bookmarks and seasons
 
