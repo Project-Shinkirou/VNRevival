@@ -96,6 +96,7 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
   interface tour
 - [x] A picture for each scene of the interface's scene list
 - [x] Manual, developer notes and the supported games table
+- [x] Complete in 1.3.0
 
 ## Player
 
