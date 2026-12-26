@@ -99,6 +99,7 @@ mod tests {
         let character = |name: &str, voice, hair| Character {
             name: name.into(),
             color: Color::WHITE,
+            face: Default::default(),
             size: 28,
             voice,
             hair,

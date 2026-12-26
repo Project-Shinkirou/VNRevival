@@ -218,8 +218,9 @@ original's format, and the first time it is copied from the original's
 `SAVE` folder, which is never written. A save holds the recorded steps as
 the bytes of a `LOCALnnnn.DAT`. The history is not saved: it is read again
 from the steps, as the original does, so it also follows the language in
-use. The original's own saved games are not listed. Voice and hair of each
-character start from `CONFIG.INI` and `SAVE\SMRADISH.INI`; what the player
+use. The original's own saved games are in a list of their own on the load
+screen (`Session::original_saves`), with their titles and dates, and are only
+read. Voice, hair and font of each character start from `CONFIG.INI` and `SAVE\SMRADISH.INI`; what the player
 changes goes to `options.json`.
 
 **D32. A name changed during サマー・ラディッシュ・バケーション！！ is changed in
@@ -232,7 +233,15 @@ the hero's name still play.
 **D33. Going back is part of the interface.** A game that can go back
 (`Session::can_choose_again`, `Session::can_resume`) has "Previous choice"
 in the pause menu, in the slot of the extras, which are for the title
-only, and "Go on from here" on each line of the history. Neither asks
-first; the original asks before going back to a choice. The list of saves to
-load shows the quick save too, once there is one, since not every game has
-a button to load it.
+only, and "Go on from here" on each line of the history. Going back to a
+choice asks first, as the original does; going on from a line, which the
+original also asks about, does not, since it is a button of its own on the
+line. The list of saves to load shows the quick save too, once there is
+one, since not every game has a button to load it.
+
+**D34. サマー・ラディッシュ・バケーション！！'s characters have their own font
+only with the game's own fonts.** The heroines speak in bold ＭＳ Ｐ明朝, the
+others in ＭＳ Ｐゴシック (`CHRnnnFontName`, `CHRnnnFontFlag`). With *Game
+text font* on "Original" both are used, and bold widens each letter by 0.02 em,
+measured in a screenshot. With any other font the player's choice is used for
+everyone, and the heroines' lines keep the bold.

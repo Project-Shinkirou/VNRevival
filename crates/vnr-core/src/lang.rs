@@ -98,6 +98,26 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
         "セーブできません",
     ),
     ("slots.quick", "Quick save", "Rápida", "クイック"),
+    (
+        "slots.originals",
+        "Original's saves",
+        "Del original",
+        "原作のセーブ",
+    ),
+    (
+        "slots.originals.title",
+        "Load a save of the original game",
+        "Cargar partida del juego original",
+        "原作のセーブデータをロード",
+    ),
+    (
+        "confirm.choice",
+        "Go back to the previous choice?",
+        "¿Volver a la elección anterior?",
+        "一つ前の選択肢に戻ります。よろしいですか？",
+    ),
+    ("confirm.yes", "Yes", "Sí", "はい"),
+    ("confirm.no", "No", "No", "いいえ"),
     ("slots.saved", "Saved", "Guardada", "セーブしました"),
     ("history.title", "History", "Historial", "履歴"),
     (

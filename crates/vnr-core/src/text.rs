@@ -318,6 +318,8 @@ pub struct Font {
     vertical: HashMap<u16, u16>,
     /// The top of the em box above the baseline, in font units.
     em_top: f32,
+    /// See [`Font::set_bold_spacing`].
+    bold_spacing: f32,
 }
 
 impl std::fmt::Debug for Font {
@@ -376,7 +378,25 @@ impl Font {
             column_cache: HashMap::new(),
             vertical,
             em_top,
+            bold_spacing: 0.0,
         })
+    }
+
+    /// How much wider, in ems, bold makes each character of a line when the
+    /// font has no bold weight. Windows spaces the bold it makes up itself;
+    /// here it is 0 unless a game needs it.
+    pub fn set_bold_spacing(&mut self, ems: f32) {
+        self.bold_spacing = ems;
+    }
+
+    /// How far a character of a line moves the pen.
+    fn advance(&mut self, c: char, size: f32, bold: bool) -> f32 {
+        let more = if bold && self.bold.is_none() {
+            self.bold_spacing * size
+        } else {
+            0.0
+        };
+        self.glyph(c, size, bold).advance + more
     }
 
     /// Whether bold text uses a real bold weight.
@@ -447,12 +467,27 @@ impl Font {
         self.wrap_sized(text, max_width, |_| size)
     }
 
+    /// [`Font::wrap`] for text drawn in bold.
+    pub fn wrap_bold(&mut self, text: &str, size: f32, max_width: f32) -> Vec<String> {
+        self.wrap_with(text, max_width, true, |_| size)
+    }
+
     /// [`Font::wrap`] with a size for each character: `size_of(i)` is the
     /// size of character `i` of `text` (counting the `\n`s).
     pub fn wrap_sized(
         &mut self,
         text: &str,
         max_width: f32,
+        size_of: impl Fn(usize) -> f32,
+    ) -> Vec<String> {
+        self.wrap_with(text, max_width, false, size_of)
+    }
+
+    fn wrap_with(
+        &mut self,
+        text: &str,
+        max_width: f32,
+        bold: bool,
         size_of: impl Fn(usize) -> f32,
     ) -> Vec<String> {
         let mut lines = Vec::new();
@@ -464,7 +499,7 @@ impl Font {
             // and the width up to there.
             let mut space: Option<(usize, f32)> = None;
             for c in paragraph.chars() {
-                let advance = self.glyph(c, size_of(index), false).advance;
+                let advance = self.advance(c, size_of(index), bold);
                 index += 1;
                 if c == ' ' {
                     line.push(c);
@@ -532,7 +567,7 @@ impl Font {
                     canvas.draw_mask(*w, *h, mask, gx + ox * step, gy + oy * step, color);
                 }
             }
-            pen += glyph.advance;
+            pen += self.advance(c, style.size, style.bold);
         }
         pen
     }

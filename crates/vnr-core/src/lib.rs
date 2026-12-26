@@ -36,8 +36,8 @@ pub use audio::{Clip, Ducking, FULL_VOLUME, Mixer, Stream};
 pub use gfx::{Canvas, Color, Sprite};
 pub use lang::Language;
 pub use session::{
-    GalleryEntry, GameOption, HistoryEntry, Pointer, ReplayScene, SaveData, Session, SessionEvent,
-    Start, Track,
+    GalleryEntry, GameOption, HistoryEntry, OriginalSave, Pointer, ReplayScene, SaveData, Session,
+    SessionEvent, Start, Track,
 };
 pub use settings::{GameSettings, Outline, Settings, Upscale};
 pub use text::{Font, FontChoice, FontFamily, TextStyle};

@@ -12,6 +12,7 @@ use crate::app::Frame;
 use crate::audio::{Clip, Stream};
 use crate::gfx::Sprite;
 use crate::lang::Language;
+use crate::saves::SlotSummary;
 use crate::settings::Settings;
 use crate::ui::Surface;
 
@@ -73,6 +74,16 @@ pub struct SaveData {
     pub chapter: String,
     /// The text on screen, for the slot list.
     pub excerpt: String,
+}
+
+/// A game saved with the original program, which VNRevival can load.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OriginalSave {
+    /// What [`Session::load_original`] takes.
+    pub id: u32,
+    /// Its number in the original's list, or a mark for its quick save.
+    pub label: String,
+    pub summary: SlotSummary,
 }
 
 /// One of the game's own options: a text the player types, like the
@@ -187,6 +198,17 @@ pub trait Session {
 
     /// Continues from a saved state.
     fn load(&mut self, data: &SaveData) -> Result<(), String>;
+
+    /// The games saved with the original program, if this one can load
+    /// them. They are only read.
+    fn original_saves(&self) -> Vec<OriginalSave> {
+        Vec::new()
+    }
+
+    /// Continues from one of them.
+    fn load_original(&mut self, _id: u32) -> Result<(), String> {
+        Err("this game cannot load the original's saves".into())
+    }
 
     /// The player closed a screen the game asked for (see
     /// [`SessionEvent::OpenLoad`]) without using it.

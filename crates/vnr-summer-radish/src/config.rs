@@ -1,5 +1,6 @@
 //! `CONFIG.INI`, the defaults `Config.sdll` starts from: the hero's
-//! names, and the text colour, voice and hair option of each character.
+//! names, and the font, text colour, voice and hair option of each
+//! character.
 
 use overflow_mainsystem::ini::Profile;
 use overflow_mainsystem::xml_save::Value;
@@ -15,12 +16,36 @@ const HAS_OPTION: i32 = 0x8000;
 /// `HAIR<name>`: the suffix of the `_H` pictures.
 const HAIR: i32 = 0x1_0000;
 
+/// Set in a character's `FontFlag`: bold (weight 700, `0x1000a6c0` on of
+/// `Message.sdll`).
+const BOLD: i32 = 1;
+
+/// The font of a character's lines.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Face {
+    /// ＭＳ Ｐ明朝; else ＭＳ Ｐゴシック.
+    pub mincho: bool,
+    pub bold: bool,
+}
+
+impl Face {
+    /// Takes `CHRnnnFontName` and `CHRnnnFontFlag` of a section, if there.
+    fn take(&mut self, ini: &Profile, section: &str, i: usize) {
+        if let Some(name) = ini.get(section, &format!("CHR{i:03}FontName")) {
+            self.mincho = name.contains("明朝");
+        }
+        let flag = i32::from(self.bold);
+        self.bold = ini.int(section, &format!("CHR{i:03}FontFlag"), flag) & BOLD != 0;
+    }
+}
+
 /// What `[Char]` says of a character. Their number is the colour set of
 /// a message, their slot on the screen and the owner of a mouth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Character {
     pub name: String,
     pub color: Color,
+    pub face: Face,
     /// Height of their text in pixels.
     pub size: i32,
     /// Whether their voice plays; `None` without the option.
@@ -68,8 +93,12 @@ impl Config {
         let characters = (0..)
             .map_while(|i| {
                 let key = |what: &str| format!("CHR{i:03}{what}");
+                let name = decode(ini.get("Char", &key("Name"))?);
+                let mut face = Face::default();
+                face.take(ini, "Char", i);
                 Some(Character {
-                    name: decode(ini.get("Char", &key("Name"))?),
+                    name,
+                    face,
                     color: (ini.get("Char", &key("FontColor")).and_then(color))
                         .unwrap_or(Color::WHITE),
                     size: ini.int("Char", &key("FontSize"), 28),
@@ -81,11 +110,12 @@ impl Config {
         Self { names, characters }
     }
 
-    /// Takes the switches of the original's own profile
+    /// Takes the switches and fonts of the original's own profile
     /// (`SAVE\SMRADISH.INI` `[CharConfig]`), which override those of
     /// `CONFIG.INI`.
     pub fn take_profile(&mut self, ini: &Profile) {
         for (i, c) in self.characters.iter_mut().enumerate() {
+            c.face.take(ini, "CharConfig", i);
             for (switch, what) in [(&mut c.voice, "VoiceFlag"), (&mut c.hair, "CgFlag")] {
                 let flag = ini.int("CharConfig", &format!("CHR{i:03}{what}"), 0);
                 *switch = switch.map(|own| self::switch(flag).unwrap_or(own));
@@ -125,7 +155,9 @@ mod tests {
     fn characters_and_names_are_read() {
         let text = "[Player]\nPlayerName00 = E99693\nPlayerName01 = E79EAC\n\
             [Char]\nCHR000Name = E5908DE5898D\nCHR000CgFlag = 0\nCHR000FontColor = 00F0A010\nCHR000FontSize = 24\n\
-            CHR001Name = @夏日\nCHR001VoiceFlag = 32768\nCHR001CgFlag = 32769\n";
+            CHR001Name = @夏日\nCHR001VoiceFlag = 32768\nCHR001CgFlag = 32769\n\
+            CHR000FontName = ＭＳ Ｐゴシック\nCHR000FontFlag = 32768\n\
+            CHR001FontName = ＭＳ Ｐ明朝\nCHR001FontFlag = 32769\n";
         let data: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let config = Config::read(&Profile::parse(&data));
         assert_eq!(config.names, ["間", "瞬", "", ""]);
@@ -136,11 +168,18 @@ mod tests {
         assert_eq!(a.color, Color::rgb(0xf0, 0xa0, 0x10));
         assert_eq!((a.size, b.size), (24, 28));
         assert_eq!((b.name.as_str(), b.voice), ("夏日", Some(false)));
+        assert_eq!(a.face, Face::default());
+        let heroine = Face {
+            mincho: true,
+            bold: true,
+        };
+        assert_eq!(b.face, heroine);
         let mut globals = Variables::new();
         config.set_globals(&mut globals);
         assert_eq!(globals["HAIR夏日"], Value::Int(0x1_0000));
         assert_eq!(globals["HAIR名前"], Value::Int(0));
-        let text = "[CharConfig]\nCHR000CgFlag=32769\nCHR001VoiceFlag=32769\n";
+        let text =
+            "[CharConfig]\nCHR000CgFlag=32769\nCHR001VoiceFlag=32769\nCHR001FontFlag=32768\n";
         let data: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let mut taken = config.clone();
         taken.take_profile(&Profile::parse(&data));
@@ -148,6 +187,7 @@ mod tests {
             panic!("{:?}", taken.characters);
         };
         assert_eq!((a.hair, b.voice, b.hair), (None, Some(true), Some(true)));
+        assert!(b.face.mincho && !b.face.bold);
         // The effect of a sung line does not change its colours.
         assert_eq!(config.character(0x8001).unwrap().name, "夏日");
     }

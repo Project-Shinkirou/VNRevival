@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use overflow_mainsystem::Pack;
 use overflow_mainsystem::xml_script::{Node, Operator, ResourceView, ValueKind, XmlScript};
 use vnr_core::app::SAMPLES_PER_FRAME;
-use vnr_core::find_ci;
+use vnr_core::{FontChoice, FontFamily, find_ci};
 use vnr_mainsystem::assets::pack_dir;
 
 use super::*;
@@ -21,6 +21,12 @@ fn game_dir() -> Option<PathBuf> {
 
 fn open() -> Option<Game> {
     Some(Game::new(&game_dir()?, String::new()).unwrap())
+}
+
+/// As in an install where the original has never been played. Only its saves
+/// and a mod's scripts are looked for in the folder after opening it.
+fn no_original_saves(game: &mut Game) {
+    game.root = PathBuf::from("no-such-folder");
 }
 
 /// Every script, by member name.
@@ -493,6 +499,93 @@ fn original_saves_open() {
     }
 }
 
+/// They are listed with their titles, and go on from the list.
+#[test]
+fn original_saves_are_listed() {
+    let Some(mut game) = open() else { return };
+    let saves = game.original_saves();
+    assert_eq!(saves.is_empty(), !game.has_saves());
+    println!("{saves:#?}");
+    for save in saves {
+        assert!(!save.summary.chapter.is_empty() && !save.summary.excerpt.is_empty());
+        game.load_original(save.id).unwrap();
+        game.run();
+        assert!(game.can_save(), "{save:?}");
+        // The last line of the list is the one the game is at.
+        let said = game.history().pop().unwrap().text;
+        assert_eq!(said, save.summary.excerpt);
+    }
+    assert!(game.load_original(9999).is_err());
+}
+
+/// The heroines' lines are in bold ＭＳ Ｐ明朝, as wide as in a screenshot of
+/// the original's history (19 to 402).
+#[test]
+fn heroines_have_their_own_font() {
+    let Some(mut game) = open() else { return };
+    if FontChoice::Original
+        .find(FontFamily::Mincho)
+        .is_none_or(|(p, _)| !p.ends_with("msmincho.ttc"))
+    {
+        eprintln!("no MS PMincho, skipping");
+        return;
+    }
+    let settings = PlayerSettings {
+        game_font: FontChoice::Original,
+        ..PlayerSettings::default()
+    };
+    game.apply(&settings);
+    let mut line = Line {
+        seen: false,
+        text: "お疲れさま。　あがっていいわよ。".into(),
+        name_plate: 12,
+        style: 3,
+        voice: None,
+        renamed_voice: None,
+    };
+    let heroine = Face {
+        mincho: true,
+        bold: true,
+    };
+    assert_eq!(game.text_look(&line).1, heroine);
+    let mut widths = Vec::new();
+    for style in [3, 0] {
+        line.style = style;
+        game.show_message(line.clone());
+        game.message
+            .as_mut()
+            .unwrap()
+            .0
+            .update(Input::default(), None, 16);
+        let draw = |game: &mut Game, shown: bool| {
+            let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+            game.message.as_mut().unwrap().0.state = if shown { State::End } else { State::Done };
+            game.mark = None;
+            game.draw(&mut canvas);
+            canvas
+        };
+        let (with, without) = (draw(&mut game, true), draw(&mut game, false));
+        shot(&with, &format!("font-{style}"));
+        let inked: Vec<u32> = (0..stage::WIDTH)
+            .filter(|&x| (0..stage::HEIGHT).any(|y| with.pixel(x, y) != without.pixel(x, y)))
+            .collect();
+        widths.push(inked[inked.len() - 1] - inked[0]);
+    }
+    assert!(widths[0].abs_diff(402 - 19) <= 3, "{widths:?}");
+    // The overlay writes each line with its own font.
+    line.style = 3;
+    game.show_message(line);
+    game.set_overlay(true);
+    game.message
+        .as_mut()
+        .unwrap()
+        .0
+        .update(Input::default(), None, 16);
+    let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+    game.draw(&mut canvas);
+    assert!(game.pen.kept().iter().any(|w| w.mincho && w.style.bold));
+}
+
 /// Auto mode moves on by itself, after the voice; skipping stops at text
 /// not read yet.
 #[test]
@@ -611,8 +704,8 @@ fn choices_stand_around_the_middle() {
         seen,
     };
     let items = vec![item("はい", 0, false), item("いいえ、違います", 1, true)];
-    let wide = (game.font.measure(&items[1].text, 28.0)).ceil() as i32 + 16;
-    let mut at = |x, y| (game.window).choice_at(&mut game.font, &items, &game.look, (x, y));
+    let wide = (game.fonts.main.measure(&items[1].text, 28.0)).ceil() as i32 + 16;
+    let mut at = |x, y| (game.window).choice_at(&mut game.fonts.main, &items, &game.look, (x, y));
     // Two of 42 pixels, 8 apart: 254 to 295 and 304 to 345.
     assert_eq!(
         [253, 254, 295, 296].map(|y| at(400, y)),
@@ -648,21 +741,31 @@ fn choices_stand_around_the_middle() {
 fn every_message_fits_the_window() {
     let Some(mut game) = open() else { return };
     let (mut messages, mut long) = (0, Vec::new());
+    let mut own = Fonts::load(FontChoice::Original).unwrap();
     for (name, script) in scripts(&game.root) {
         for node in script.walk() {
             if let Some(ResourceView::Message(m)) = node.resource_view() {
                 messages += 1;
                 let text = game.expand(m.text);
                 let width = game.window.text_width() as f32;
-                if game.font.wrap(&text, game.look.size, width).len() > game.look.lines {
-                    long.push(format!("{name}: {text}"));
+                let size = game.look.size;
+                let face = (game.config.character(m.style)).map_or(Face::default(), |c| c.face);
+                for fonts in [&mut game.fonts, &mut own] {
+                    let font = fonts.get(face.mincho);
+                    let lines = match face.bold {
+                        true => font.wrap_bold(&text, size, width),
+                        false => font.wrap(&text, size, width),
+                    };
+                    if lines.len() > game.look.lines {
+                        long.push(format!("{name}: {text}"));
+                    }
                 }
             }
         }
     }
     println!("{messages} messages, {} long: {long:#?}", long.len());
     assert!(messages > 11_000);
-    assert!(long.len() <= 1);
+    assert!(long.len() <= 2, "one text, in both fonts");
 }
 
 /// Sprites in front of a mouth would be drawn under it.
@@ -689,6 +792,7 @@ fn no_mouth_is_behind_a_sprite() {
 #[test]
 fn the_title_starts_a_game() {
     let Some(mut game) = open() else { return };
+    no_original_saves(&mut game);
     game.start(Start::OriginalTitle).unwrap();
     let mut p = Player::new(game);
     let mut seen = BTreeSet::new();
@@ -762,6 +866,7 @@ fn the_title_starts_a_game() {
 #[test]
 fn the_title_opens_its_extras() {
     let Some(mut game) = open() else { return };
+    no_original_saves(&mut game);
     game.started = true;
     (game.vm.globals.variables).insert("clear".into(), Value::Int(1));
     game.start(Start::OriginalTitle).unwrap();

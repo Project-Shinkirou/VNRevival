@@ -533,10 +533,15 @@ impl Machine {
     /// number of each. The original's history reads the resources again
     /// from their scripts too (`History_StepValue` `0x10001b70`).
     pub fn said(&self) -> Vec<(usize, Said)> {
+        self.said_in(&self.history)
+    }
+
+    /// The same for the steps of a save.
+    pub fn said_in(&self, steps: &[Record]) -> Vec<(usize, Said)> {
         let mut said = Vec::new();
         let mut program: Option<&Arc<Program>> = None;
         let mut choices = None;
-        for (i, record) in self.history.iter().enumerate() {
+        for (i, record) in steps.iter().enumerate() {
             match record {
                 Record::Checkpoint { place, .. } | Record::Call(place) | Record::Return(place) => {
                     program = self.library.get(&place.file);

@@ -246,6 +246,7 @@ impl Art {
 #[derive(Debug, Clone, Default)]
 pub struct Pen {
     kept: Option<Vec<Written>>,
+    mincho: bool,
 }
 
 /// One line kept for the overlay.
@@ -255,6 +256,8 @@ pub struct Written {
     pub y: f32,
     pub text: String,
     pub style: TextStyle,
+    /// Written with the game's Mincho font (see [`Pen::set_mincho`]).
+    pub mincho: bool,
 }
 
 impl Pen {
@@ -263,7 +266,14 @@ impl Pen {
     pub fn new(overlay: bool) -> Self {
         Self {
             kept: overlay.then(Vec::new),
+            mincho: false,
         }
+    }
+
+    /// Notes with each line kept from now on whether it is for the Mincho
+    /// font, in games with two.
+    pub fn set_mincho(&mut self, mincho: bool) {
+        self.mincho = mincho;
     }
 
     /// Writes one line with its top-left corner at `(x, y)`, or keeps it.
@@ -282,6 +292,7 @@ impl Pen {
                 y,
                 text: text.to_string(),
                 style,
+                mincho: self.mincho,
             }),
             None => {
                 font.draw_line(canvas, x, y, text, style);
@@ -385,6 +396,7 @@ pub struct Message {
     per_page: usize,
     /// Pixels a line can take.
     width: i32,
+    bold: bool,
 }
 
 impl Message {
@@ -414,13 +426,19 @@ impl Message {
             elapsed: 0,
             per_page: LINES as usize,
             width: TEXT_WIDTH,
+            bold: false,
         };
         m.lay_out(font, look);
         m
     }
 
     fn lay_out(&mut self, font: &mut Font, look: &Look) {
-        self.lines = font.wrap(&self.text, look.size, self.width as f32);
+        let width = self.width as f32;
+        self.lines = if self.bold {
+            font.wrap_bold(&self.text, look.size, width)
+        } else {
+            font.wrap(&self.text, look.size, width)
+        };
         if self.lines.is_empty() {
             self.lines.push(String::new());
         }
@@ -450,6 +468,12 @@ impl Message {
     /// another size.
     pub fn set_width(&mut self, font: &mut Font, look: &Look, width: i32) {
         self.width = width;
+        self.relayout(font, look);
+    }
+
+    /// Lays the text out again to be drawn in bold.
+    pub fn set_bold(&mut self, font: &mut Font, look: &Look, bold: bool) {
+        self.bold = bold;
         self.relayout(font, look);
     }
 

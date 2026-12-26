@@ -14,6 +14,7 @@ pub mod extras;
 pub mod game;
 pub mod names;
 pub mod options;
+pub mod originals;
 pub mod screens;
 pub mod stage;
 pub mod store;

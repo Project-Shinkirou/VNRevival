@@ -34,7 +34,7 @@ use crate::gfx::{Canvas, Color, Sprite};
 use crate::lang::{Language, Strings};
 use crate::library::Library;
 use crate::saves::{QUICK, SLOTS, SlotSummary, Slots};
-use crate::session::{HistoryEntry, Pointer, Session, SessionEvent, Start};
+use crate::session::{HistoryEntry, OriginalSave, Pointer, Session, SessionEvent, Start};
 use crate::settings::{GameSettings, MAX_LEVEL, MAX_STEP, Outline, Settings, StartScreen, Upscale};
 use crate::text::{Font, FontChoice, FontFamily, TextStyle};
 use crate::ui::{self, Rect, State, theme};
@@ -312,6 +312,19 @@ enum Screen {
         error: Option<String>,
         /// Opened by the game itself (its title's load option).
         requested: bool,
+        /// The original program's saves, offered when loading.
+        originals: Vec<OriginalSave>,
+    },
+    /// The saves of the original program.
+    Originals {
+        list: Vec<OriginalSave>,
+        page: usize,
+        focus: Option<usize>,
+        error: Option<String>,
+    },
+    /// Asks before going back to the last choice.
+    ConfirmChoice {
+        focus: Option<usize>,
     },
     History {
         entries: Vec<HistoryEntry>,
@@ -341,6 +354,8 @@ enum Action {
     Start(Start),
     Save(usize),
     Load(usize),
+    /// Load a save of the original program, by its id.
+    LoadOriginal(u32),
     /// Leave the game for the main menu.
     ToMenu,
     /// Leave a scene for the game's own scene list.
@@ -890,6 +905,11 @@ impl Shell {
                 .is_none()
                 .then(|| self.strings.get("slots.disabled").to_string()),
             requested,
+            originals: if saving {
+                Vec::new()
+            } else {
+                self.session.original_saves()
+            },
         }
     }
 
@@ -1151,6 +1171,11 @@ impl Shell {
                 };
                 self.finish_slot(result, true);
             }
+            Action::LoadOriginal(id) => {
+                self.session.silence();
+                let result = self.session.load_original(id);
+                self.finish_slot(result, true);
+            }
             Action::ToMenu => self.back_to_menu(),
             Action::LeaveScene => {
                 self.screens.pop();
@@ -1158,6 +1183,8 @@ impl Shell {
                 self.session.leave_scene();
             }
             Action::ChooseAgain => {
+                // The question.
+                self.screens.pop();
                 let result = self.session.choose_again();
                 self.went_back(result);
             }
@@ -1203,7 +1230,9 @@ impl Shell {
                 self.screens.pop();
             }
             Err(e) => {
-                if let Some(Screen::Slots { error, .. }) = self.screens.last_mut() {
+                if let Some(Screen::Slots { error, .. } | Screen::Originals { error, .. }) =
+                    self.screens.last_mut()
+                {
                     *error = Some(e);
                 }
             }
@@ -1277,7 +1306,7 @@ impl Shell {
                                 Action::Replace(self.extras_screen(false, extras::GALLERY))
                             }
                             "pause.scenes" => Action::LeaveScene,
-                            "pause.choice" => Action::ChooseAgain,
+                            "pause.choice" => Action::Push(Screen::ConfirmChoice { focus: None }),
                             "pause.library" => Action::ChangeGame,
                             "pause.auto" => {
                                 self.set_auto(!self.auto);
@@ -1293,20 +1322,87 @@ impl Shell {
                 saving,
                 list,
                 focus,
+                originals,
                 ..
             } => {
-                let rects: Vec<Rect> = (0..list.len()).map(slot_rect).collect();
+                let mut rects: Vec<Rect> = (0..list.len()).map(slot_rect).collect();
+                if !originals.is_empty() {
+                    rects.push(originals_rect());
+                }
                 for event in input {
                     if back(event) {
                         actions.push(Action::Close);
                         continue;
                     }
                     if let Some(i) = list_input(event, &rects, focus) {
-                        if *saving {
+                        if i == list.len() {
+                            actions.push(Action::Push(Screen::Originals {
+                                list: originals.clone(),
+                                page: 0,
+                                focus: None,
+                                error: None,
+                            }));
+                            break;
+                        } else if *saving {
                             actions.push(Action::Save(i));
                         } else if list[i].is_some() {
                             actions.push(Action::Load(i));
                         }
+                    }
+                }
+            }
+            Screen::Originals {
+                list, page, focus, ..
+            } => {
+                let pages = originals_pages(list);
+                for event in input {
+                    if back(event) {
+                        actions.push(Action::Close);
+                        continue;
+                    }
+                    let shown = originals_page(list, *page);
+                    let mut rects: Vec<Rect> = (0..shown.len()).map(slot_rect).collect();
+                    if pages > 1 {
+                        rects.extend(pager_rects());
+                    }
+                    let turn = match event {
+                        InputEvent::KeyDown(Key::PageUp | Key::Left) => Some(false),
+                        InputEvent::KeyDown(Key::PageDown | Key::Right) => Some(true),
+                        InputEvent::Wheel(n) => Some(*n < 0),
+                        _ => match list_input(event, &rects, focus) {
+                            Some(i) if i < shown.len() => {
+                                actions.push(Action::LoadOriginal(shown[i].id));
+                                None
+                            }
+                            Some(i) => Some(i > shown.len()),
+                            None => None,
+                        },
+                    };
+                    if let Some(forward) = turn.filter(|_| pages > 1) {
+                        *page = (*page + if forward { 1 } else { pages - 1 }) % pages;
+                        *focus = None;
+                    }
+                }
+            }
+            Screen::ConfirmChoice { focus } => {
+                for event in input {
+                    if back(event) {
+                        actions.push(Action::Close);
+                        continue;
+                    }
+                    // The answers are side by side.
+                    let event = match event {
+                        InputEvent::KeyDown(Key::Left) => &InputEvent::KeyDown(Key::Up),
+                        InputEvent::KeyDown(Key::Right) => &InputEvent::KeyDown(Key::Down),
+                        other => other,
+                    };
+                    if let Some(i) = list_input(event, &confirm_rects(), focus) {
+                        actions.push(if i == 0 {
+                            Action::ChooseAgain
+                        } else {
+                            Action::Close
+                        });
+                        break;
                     }
                 }
             }
@@ -1630,6 +1726,7 @@ impl Shell {
                 list,
                 focus,
                 error,
+                originals,
                 ..
             } => {
                 let panel = Rect::new(60, 30, 1160, 660);
@@ -1662,59 +1759,88 @@ impl Shell {
                         );
                         continue;
                     }
-                    let usable = *saving || slot.is_some();
                     let focused = *focus == Some(i);
-                    if slot.is_some() || (focused && usable) {
-                        ui::item(canvas, r, State::of(focused, usable));
-                    } else {
-                        // An empty slot: only its outline, dashed.
-                        ui::dashed(canvas, r, theme::BORDER);
-                    }
-                    let f = &mut self.font;
                     let number = format!("{:02}", i + 1);
-                    let mark = Rect::new(r.x + 18, r.y + 27, 46, 46);
-                    if slot.is_some() {
-                        ui::seal(canvas, f, mark, &number, ui::TEXT_SIZE);
-                    } else {
-                        ui::label_centered(
-                            canvas,
-                            f,
-                            mark,
-                            &number,
-                            ui::TEXT_SIZE,
-                            theme::DISABLED,
-                        );
-                    }
-                    let x = r.x + 84;
-                    let width = r.w as f32 - 104.0;
-                    match slot {
-                        Some(s) => {
-                            let head = format!("{}   {}", s.saved_at, s.chapter);
-                            let head = ui::fit(f, &head, ui::TEXT_SIZE, width);
-                            ui::label(canvas, f, x, r.y + 18, &head, ui::TEXT_SIZE, theme::TEXT);
-                            let text = ui::fit(f, &s.excerpt, ui::SMALL_SIZE, width);
-                            ui::label(canvas, f, x, r.y + 54, &text, ui::SMALL_SIZE, theme::MUTED);
-                        }
-                        None => {
-                            let color = if usable {
-                                theme::MUTED
-                            } else {
-                                theme::DISABLED
-                            };
-                            ui::label(canvas, f, x, r.y + 36, &empty, ui::TEXT_SIZE, color);
-                        }
-                    }
-                }
-                if let Some(error) = error {
-                    ui::label(
+                    let slot = slot.as_ref();
+                    slot_row(
                         canvas,
                         &mut self.font,
-                        panel.x + 28,
-                        panel.bottom() - 36,
-                        &format!("! {error}"),
-                        ui::SMALL_SIZE,
-                        theme::ERROR,
+                        r,
+                        &number,
+                        slot,
+                        focused,
+                        *saving,
+                        &empty,
                     );
+                }
+                if !originals.is_empty() {
+                    let r = originals_rect();
+                    let text = self.strings.get("slots.originals").to_string();
+                    let state = State::of(*focus == Some(list.len()), true);
+                    ui::button(canvas, &mut self.font, r, &text, state);
+                }
+                if let Some(error) = error {
+                    slot_error(canvas, &mut self.font, panel, error);
+                }
+            }
+            Screen::Originals {
+                list,
+                page,
+                focus,
+                error,
+            } => {
+                let panel = Rect::new(60, 30, 1160, 660);
+                ui::panel(canvas, panel);
+                let title = self.strings.get("slots.originals.title").to_string();
+                ui::heading(canvas, &mut self.font, panel, &title);
+                let shown = originals_page(list, *page);
+                for (i, save) in shown.iter().enumerate() {
+                    let (r, focused) = (slot_rect(i), *focus == Some(i));
+                    let saved = Some(&save.summary);
+                    slot_row(
+                        canvas,
+                        &mut self.font,
+                        r,
+                        &save.label,
+                        saved,
+                        focused,
+                        false,
+                        "",
+                    );
+                }
+                let pages = originals_pages(list);
+                if pages > 1 {
+                    let [back, next] = pager_rects();
+                    for (n, (r, text)) in [(back, "◀"), (next, "▶")].into_iter().enumerate() {
+                        let state = State::of(*focus == Some(shown.len() + n), true);
+                        ui::button(canvas, &mut self.font, r, text, state);
+                    }
+                    let between = (next.x - back.right()) as u32;
+                    ui::label_centered(
+                        canvas,
+                        &mut self.font,
+                        Rect::new(back.right(), back.y, between, back.h),
+                        &format!("{} / {pages}", page + 1),
+                        ui::TEXT_SIZE,
+                        theme::TEXT,
+                    );
+                }
+                if let Some(error) = error {
+                    slot_error(canvas, &mut self.font, panel, error);
+                }
+            }
+            Screen::ConfirmChoice { focus } => {
+                let panel = Rect::new(320, 250, 640, 210);
+                ui::panel(canvas, panel);
+                let text = self.strings.get("confirm.choice").to_string();
+                let line = Rect::new(panel.x, panel.y + 30, panel.w, 60);
+                let size = ui::TEXT_SIZE;
+                ui::label_centered(canvas, &mut self.font, line, &text, size, theme::TEXT);
+                let keys = ["confirm.yes", "confirm.no"];
+                for (i, (r, key)) in confirm_rects().into_iter().zip(keys).enumerate() {
+                    let text = self.strings.get(key).to_string();
+                    let state = State::of(*focus == Some(i), true);
+                    ui::button(canvas, &mut self.font, r, &text, state);
                 }
             }
             Screen::History {
@@ -2017,6 +2143,86 @@ fn slot_rect(i: usize) -> Rect {
     Rect::new(90 + col * 560, 110 + row * 112, 540, 100)
 }
 
+/// The button of the original program's saves, between the heading and the
+/// quick save.
+fn originals_rect() -> Rect {
+    Rect::new(390, 44, 244, 42)
+}
+
+/// Saves of the original program on one page of their list.
+const ORIGINALS_PAGE: usize = SLOTS;
+
+fn originals_pages(list: &[OriginalSave]) -> usize {
+    list.len().div_ceil(ORIGINALS_PAGE).max(1)
+}
+
+fn originals_page(list: &[OriginalSave], page: usize) -> &[OriginalSave] {
+    list.chunks(ORIGINALS_PAGE).nth(page).unwrap_or_default()
+}
+
+/// The buttons that turn the page of that list.
+fn pager_rects() -> [Rect; 2] {
+    [Rect::new(950, 44, 60, 42), Rect::new(1130, 44, 60, 42)]
+}
+
+/// The answers of a question: yes and no.
+fn confirm_rects() -> [Rect; 2] {
+    [Rect::new(380, 376, 240, 48), Rect::new(660, 376, 240, 48)]
+}
+
+/// One save of a list, or an empty slot (`empty` says so).
+#[allow(clippy::too_many_arguments)]
+fn slot_row(
+    canvas: &mut ui::Surface,
+    f: &mut Font,
+    r: Rect,
+    number: &str,
+    slot: Option<&SlotSummary>,
+    focused: bool,
+    saving: bool,
+    empty: &str,
+) {
+    let usable = saving || slot.is_some();
+    if slot.is_some() || (focused && usable) {
+        ui::item(canvas, r, State::of(focused, usable));
+    } else {
+        // An empty slot: only its outline, dashed.
+        ui::dashed(canvas, r, theme::BORDER);
+    }
+    let mark = Rect::new(r.x + 18, r.y + 27, 46, 46);
+    if slot.is_some() {
+        ui::seal(canvas, f, mark, number, ui::TEXT_SIZE);
+    } else {
+        ui::label_centered(canvas, f, mark, number, ui::TEXT_SIZE, theme::DISABLED);
+    }
+    let x = r.x + 84;
+    let width = r.w as f32 - 104.0;
+    match slot {
+        Some(s) => {
+            let head = format!("{}   {}", s.saved_at, s.chapter);
+            let head = ui::fit(f, head.trim_start(), ui::TEXT_SIZE, width);
+            ui::label(canvas, f, x, r.y + 18, &head, ui::TEXT_SIZE, theme::TEXT);
+            let text = ui::fit(f, &s.excerpt, ui::SMALL_SIZE, width);
+            ui::label(canvas, f, x, r.y + 54, &text, ui::SMALL_SIZE, theme::MUTED);
+        }
+        None => {
+            let color = if usable {
+                theme::MUTED
+            } else {
+                theme::DISABLED
+            };
+            ui::label(canvas, f, x, r.y + 36, empty, ui::TEXT_SIZE, color);
+        }
+    }
+}
+
+/// Why a save could not be written or read, under the list.
+fn slot_error(canvas: &mut ui::Surface, f: &mut Font, panel: Rect, error: &str) {
+    let (x, y) = (panel.x + 28, panel.bottom() - 36);
+    let text = format!("! {error}");
+    ui::label(canvas, f, x, y, &text, ui::SMALL_SIZE, theme::ERROR);
+}
+
 fn tab_rect(t: usize) -> Rect {
     Rect::new(220 + t as i32 * 170, 140, 160, 46)
 }
@@ -2202,6 +2408,9 @@ mod tests {
         /// The game can go back; what it was asked.
         goes_back: bool,
         went_back: Vec<Option<usize>>,
+        /// Saves of the original program there are, and the one loaded.
+        originals: u32,
+        original: Option<u32>,
     }
 
     /// A game that records what it is told.
@@ -2265,6 +2474,28 @@ mod tests {
 
         fn load(&mut self, data: &SaveData) -> Result<(), String> {
             self.0.borrow_mut().loaded = Some(data.clone());
+            Ok(())
+        }
+
+        fn original_saves(&self) -> Vec<OriginalSave> {
+            (0..self.0.borrow().originals)
+                .map(|id| OriginalSave {
+                    id,
+                    label: format!("{}", id + 1),
+                    summary: SlotSummary {
+                        saved_at: "2004-08-15 09:50".into(),
+                        chapter: "One".into(),
+                        excerpt: "Hello".into(),
+                    },
+                })
+                .collect()
+        }
+
+        fn load_original(&mut self, id: u32) -> Result<(), String> {
+            if id == 0 {
+                return Err("bad save".into());
+            }
+            self.0.borrow_mut().original = Some(id);
             Ok(())
         }
 
@@ -2938,6 +3169,13 @@ mod tests {
         let item = pause_item("pause.extras");
         go(&mut shell, InputEvent::KeyDown(Key::Escape));
         go(&mut shell, click(item.x + 5, item.y + 5));
+        // It asks first; "no" leaves the pause menu open.
+        let [yes, no] = confirm_rects();
+        go(&mut shell, click(no.x + 5, no.y + 5));
+        assert!(matches!(shell.screens.last(), Some(Screen::Pause { .. })));
+        assert!(log.borrow().went_back.is_empty());
+        go(&mut shell, click(item.x + 5, item.y + 5));
+        go(&mut shell, click(yes.x + 5, yes.y + 5));
         assert_eq!(log.borrow().went_back, [None]);
         assert!(shell.in_game(), "the game goes on");
 
@@ -2987,6 +3225,50 @@ mod tests {
         assert_eq!(log.borrow().loaded.as_ref(), Some(&data));
         assert!(shell.in_game());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The original program's saves are in a list of their own, in pages,
+    /// offered only when there are some and only to load.
+    #[test]
+    fn saves_of_the_original_can_be_loaded() {
+        let Some(font) = font() else { return };
+        let log = Rc::new(RefCell::new(Log::default()));
+        let mut shell = Shell::new(
+            Box::new(Counter(log.clone())),
+            font,
+            ShellOptions::default(),
+        );
+        let offered = |screen| match screen {
+            Screen::Slots { originals, .. } => originals.len(),
+            _ => 0,
+        };
+        assert_eq!(offered(shell.slots_screen(false, false)), 0);
+        log.borrow_mut().originals = 12;
+        assert_eq!(offered(shell.slots_screen(true, false)), 0);
+        assert_eq!(offered(shell.slots_screen(false, false)), 12);
+        let mut canvas = Canvas::new(ui::WIDTH, ui::HEIGHT);
+        let mixer = Mixer::new(2);
+        let mut go = |shell: &mut Shell, event| step(shell, &mixer, &mut canvas, &[event]);
+        go(&mut shell, InputEvent::MouseMove { x: 0, y: 0 });
+        let list = shell.slots_screen(false, false);
+        shell.screens.push(list);
+        let at = |r: Rect| click(r.x + 5, r.y + 5);
+        go(&mut shell, at(originals_rect()));
+        // The first cannot be read: the list stays and says so.
+        go(&mut shell, at(slot_rect(0)));
+        let Some(Screen::Originals { error, .. }) = shell.screens.last() else {
+            panic!("the list closed");
+        };
+        assert_eq!(error.as_deref(), Some("bad save"));
+        // Back and in again, then the second page.
+        go(&mut shell, InputEvent::KeyDown(Key::Escape));
+        go(&mut shell, at(originals_rect()));
+        go(&mut shell, at(pager_rects()[1]));
+        go(&mut shell, at(slot_rect(2)));
+        assert_eq!(log.borrow().original, None, "there is no third one");
+        go(&mut shell, at(slot_rect(1)));
+        assert_eq!(log.borrow().original, Some(11));
+        assert!(shell.in_game() && shell.screens.is_empty());
     }
 
     /// "Unlock all" belongs to each game: it is kept in the game's save
@@ -3631,11 +3913,24 @@ mod tests {
         Slots::new(dir.join("saves"))
             .write(QUICK, &game.save().unwrap())
             .unwrap();
+        game.0.borrow_mut().originals = 12;
         shoot(&mut shell, "19-pause", &escape);
+        shell.screens.push(Screen::ConfirmChoice { focus: Some(0) });
+        shoot(&mut shell, "19-confirm-choice", &[]);
+        shell.screens.pop();
         shoot(&mut shell, "19-game", &escape);
         pause(&mut shell, 2);
         shoot(&mut shell, "19-load", &[hover(slot_rect(0))]);
         shoot(&mut shell, "19-load-quick", &[hover(slot_rect(QUICK))]);
+        let list = shell.session.original_saves();
+        shell.screens.push(Screen::Originals {
+            list,
+            page: 0,
+            focus: Some(2),
+            error: None,
+        });
+        shoot(&mut shell, "19-load-originals", &[]);
+        shell.screens.pop();
         shoot(&mut shell, "19-pause-again", &escape);
         shoot(&mut shell, "19-game-again", &escape);
         pause(&mut shell, 3);

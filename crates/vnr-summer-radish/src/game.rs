@@ -24,8 +24,8 @@ use vnr_core::mods::{self, ModEntry};
 use vnr_core::mpeg::Movie;
 use vnr_core::ui::Surface;
 use vnr_core::{
-    BackendError, Canvas, Clip, Color, FPS, Font, FontFamily, Frame, GalleryEntry, GameOption,
-    HistoryEntry, InputEvent, Key, Language, Mixer, MouseButton, ReplayScene, SaveData, Session,
+    BackendError, Canvas, Clip, Color, FPS, Frame, GalleryEntry, GameOption, HistoryEntry,
+    InputEvent, Key, Language, Mixer, MouseButton, OriginalSave, ReplayScene, SaveData, Session,
     SessionEvent, Settings as PlayerSettings, Sprite, Start, Track as MusicTrack,
 };
 use vnr_mainsystem::game::{MOUTH_LEVEL, MOUTH_MS, MOUTH_PATTERN, MOUTH_WINDOW};
@@ -34,16 +34,17 @@ use vnr_mainsystem::stage::ScreenMouth;
 use vnr_mainsystem::wipe::{Kind as WipeKind, Wipe};
 
 use crate::assets::{self, Assets, Kind, effect_path, picture_path, voice_path};
-use crate::config::{Config, NAMES};
+use crate::config::{Config, Face, NAMES};
 use crate::extras::{self, Extras};
 use crate::names;
 use crate::options;
+use crate::originals::{self, PROFILE};
 use crate::screens::{self, Cue, Screen};
 use crate::stage::{self, Positions, Stage};
 use crate::store::{self, Options, Store};
 use crate::title::{self, Pick, Title};
 use crate::vm::{Answer, Library, Line, Machine, Request, START, Said, Stop};
-use crate::window::{self, Button, Item, SPEAKERS, Shown, Window};
+use crate::window::{self, Button, Fonts, Item, SPEAKERS, Shown, Window};
 
 /// Mixer channels: music has two that take turns.
 pub const CHANNEL_MUSIC: usize = 0;
@@ -86,8 +87,6 @@ const MOVIE_HELD_MS: u64 = 1000;
 
 /// How often what is kept across games is written if it changed.
 const STORE_FRAMES: u64 = 10 * FPS as u64;
-/// The original's own settings.
-const PROFILE: &str = "SAVE/SMRADISH.INI";
 const TRANSLATION_OPTION: &str = "translation";
 
 /// Set in the colour set of a sung line: its voice moves no mouth.
@@ -191,7 +190,7 @@ pub struct Game {
     mod_names: ModNames,
     positions: Positions,
     window: Window,
-    font: Font,
+    fonts: Fonts,
     player: PlayerSettings,
     look: Look,
     mixer: Option<Mixer>,
@@ -254,11 +253,8 @@ pub struct Game {
     clicked: bool,
 }
 
-fn load_font(player: &PlayerSettings) -> Result<Font, BackendError> {
-    Ok(player
-        .game_font
-        .load(FontFamily::Gothic)
-        .map_err(|e| format!("no font for the game's text: {e}"))?)
+fn no_font(e: String) -> String {
+    format!("no font for the game's text: {e}")
 }
 
 fn frames(ms: u64) -> u64 {
@@ -299,7 +295,7 @@ impl Game {
             mod_names: ModNames::default(),
             positions,
             window,
-            font: load_font(&player)?,
+            fonts: Fonts::load(player.game_font).map_err(no_font)?,
             look: window::look(&player),
             player,
             mixer: None,
@@ -723,12 +719,17 @@ impl Game {
 
     /// `ExpandPlayerNames` (`0x10003e20`).
     fn expand(&self, text: &str) -> String {
+        self.expand_as(text, |n| self.name(n))
+    }
+
+    /// The same with other names than those of the game under way.
+    fn expand_as(&self, text: &str, name: impl Fn(usize) -> String) -> String {
         let mut out = String::with_capacity(text.len());
         for c in text.chars() {
             match (c as u32).checked_sub(PLAYER_NAME_BASE as u32) {
                 Some(n @ 0..8) => {
                     let n = n as usize;
-                    out.push_str(&self.shown_name(n, &self.name(n)));
+                    out.push_str(&self.shown_name(n, &name(n)));
                 }
                 _ => out.push(c),
             }
@@ -782,11 +783,17 @@ impl Game {
             .filter(|_| on)
     }
 
+    /// Colour and font of a line: those of its character.
+    fn text_look(&self, line: &Line) -> (Color, Face) {
+        (self.config.character(line.style))
+            .map_or((Color::WHITE, Face::default()), |c| (c.color, c.face))
+    }
+
     /// `Message_Show` (`0x10004030`).
     fn show_message(&mut self, line: Line) {
         let text = self.expand(&line.text);
         let character = line.style & 0xfff;
-        let color = (self.config.character(line.style)).map_or(Color::WHITE, |c| c.color);
+        let (color, face) = self.text_look(&line);
         let voice = self.voice(&line);
         self.lip = None;
         if let Some(voice) = &voice
@@ -799,8 +806,9 @@ impl Game {
             });
         }
         let speaker = self.speaker(&line);
+        let font = self.fonts.get(face.mincho);
         let mut message = Message::new(
-            &mut self.font,
+            font,
             None,
             &self.look,
             speaker.as_deref().unwrap_or(""),
@@ -809,7 +817,8 @@ impl Game {
             color,
             voice,
         );
-        message.set_width(&mut self.font, &self.look, self.window.text_width());
+        message.set_bold(font, &self.look, face.bold);
+        message.set_width(font, &self.look, self.window.text_width());
         self.message = Some((message, line));
         self.window_shown = true;
         self.mark = None;
@@ -1000,11 +1009,16 @@ impl Game {
 
     // --- the title
 
+    /// Whether there is a game to go on with, the original's too.
+    fn has_saves(&self) -> bool {
+        self.store.has_saves() || !originals::slots(&self.root).is_empty()
+    }
+
     /// `EASYTITLE` (`Fn_EASYTITLE` `0x100010a0`).
     fn open_title(&mut self, ini: &str, page: i32) {
         let name = ini.rsplit('/').next().unwrap_or(ini);
         let name = name.split('.').next().unwrap_or(name);
-        let (vm, saves) = (&self.vm, self.store.has_saves());
+        let (vm, saves) = (&self.vm, self.has_saves());
         let shown = |name: &str, flag: &str| match name {
             "START" | "CONFIG" | "EXIT" => true,
             "LOAD" => saves,
@@ -1586,7 +1600,7 @@ impl Game {
                     if let Mode::Choice { items, .. } = &self.mode {
                         let at = (*x, *y);
                         pick = (self.window)
-                            .choice_at(&mut self.font, items, &self.look, at)
+                            .choice_at(&mut self.fonts.main, items, &self.look, at)
                             .or(pick);
                         continue;
                     }
@@ -1637,7 +1651,8 @@ impl Game {
                     None => (n - 1) as usize,
                 });
             } else if mouse_moved {
-                *hover = (self.window).choice_at(&mut self.font, items, &self.look, self.pointer);
+                *hover =
+                    (self.window).choice_at(&mut self.fonts.main, items, &self.look, self.pointer);
             }
         }
         self.clicked = advance && !self.window_hidden;
@@ -1787,7 +1802,7 @@ impl Game {
         if let Mode::Choice { items, hover } = &self.mode {
             (self.window).draw_choices(
                 canvas,
-                &mut self.font,
+                &mut self.fonts.main,
                 &mut self.pen,
                 items,
                 *hover,
@@ -1805,11 +1820,12 @@ impl Game {
         };
         let can_save = self.can_save();
         if let Some((message, line)) = &self.message {
+            let (_, face) = self.text_look(line);
             let written =
                 (line.name_plate == 0 && self.plate_written()).then_some(message.speaker.as_str());
             self.window.draw(
                 canvas,
-                &mut self.font,
+                &mut self.fonts,
                 &mut self.pen,
                 message,
                 &self.look,
@@ -1817,6 +1833,7 @@ impl Game {
                     plate: line.name_plate,
                     name: written,
                     name_look: self.config.name_look(),
+                    face,
                     pace,
                     hover: self.hover,
                     mark: self.mark,
@@ -1971,7 +1988,7 @@ impl Session for Game {
 
     fn draw_overlay(&mut self, surface: &mut Surface) {
         for w in self.pen.kept() {
-            surface.text(&mut self.font, w.x, w.y, &w.text, w.style);
+            surface.text(self.fonts.get(w.mincho), w.x, w.y, &w.text, w.style);
         }
     }
 
@@ -2003,6 +2020,21 @@ impl Session for Game {
 
     fn load(&mut self, data: &SaveData) -> Result<(), String> {
         self.go_to(store::load(&data.payload)?)
+    }
+
+    fn original_saves(&self) -> Vec<OriginalSave> {
+        let last_line = |steps: &[Record], name: &dyn Fn(usize) -> Option<String>| {
+            let name = |n| name(n).unwrap_or_else(|| self.name(n));
+            (self.vm.said_in(steps).pop()).map(|(_, said)| match said {
+                Said::Line(line) => self.expand_as(&line.text, name),
+                Said::Choice(text) => format!("→ {}", self.expand_as(&text, name)),
+            })
+        };
+        originals::list(&self.root, last_line)
+    }
+
+    fn load_original(&mut self, id: u32) -> Result<(), String> {
+        self.go_to(originals::read(&self.root, id)?)
     }
 
     fn history(&self) -> Vec<HistoryEntry> {
@@ -2038,13 +2070,14 @@ impl Session for Game {
         self.look = window::look(settings);
         self.apply_volumes();
         if font_changed {
-            match load_font(settings) {
-                Ok(font) => self.font = font,
+            match Fonts::load(settings.game_font).map_err(no_font) {
+                Ok(fonts) => self.fonts = fonts,
                 Err(e) => eprintln!("{e}"),
             }
         }
-        if let Some((message, _)) = &mut self.message {
-            message.relayout(&mut self.font, &self.look);
+        let face = (self.message.as_ref()).map(|(_, line)| self.text_look(line).1);
+        if let (Some((message, _)), Some(face)) = (&mut self.message, face) {
+            message.relayout(self.fonts.get(face.mincho), &self.look);
         }
     }
 

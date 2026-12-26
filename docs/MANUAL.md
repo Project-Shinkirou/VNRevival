@@ -149,7 +149,8 @@ voice to end. A choice always waits for you.
 The **pause menu** has: back to the game, save, load, history, auto mode,
 settings, extras (over the game's own title only), main menu, change
 game and quit. In サマー・ラディッシュ・バケーション！！ it also has the
-previous choice, which takes you back to the last choice you made. Escape or a right click closes any screen.
+previous choice, which takes you back to the last choice you made, after
+asking. Escape or a right click closes any screen.
 
 In **果てしなく青い** the row of buttons under the message window works
 as in the original: save, load, quick save, quick load, system (the
@@ -423,7 +424,10 @@ a slot replaces it. In games with a quick save button, the quick save is
 at the top of the list when loading.
 
 Saves made with the original program cannot be loaded, and VNRevival's
-saves cannot be used by the original.
+saves cannot be used by the original. The exception is サマー・
+ラディッシュ・バケーション！！: when the game's folder has saves of the
+original, the load screen has an *Original's saves* button that lists
+them. They are only read; save in one of the slots to keep your progress.
 
 ぷれじゃ〜ボックス can only be saved in its stories, as the original:
 not on its menus, in the quiz or in the typing game. The side story's

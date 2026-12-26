@@ -10,10 +10,11 @@ use std::sync::Arc;
 
 use overflow_mainsystem::ini::Profile;
 use vnr_core::settings::Settings as PlayerSettings;
-use vnr_core::{Canvas, Color, Font, Outline, Sprite, TextStyle};
+use vnr_core::{Canvas, Color, Font, FontChoice, FontFamily, Outline, Sprite, TextStyle};
 use vnr_mainsystem::message::{GLYPH, Look, Message, Pace, Pen, State, cut};
 
 use crate::assets::Assets;
+use crate::config::Face;
 
 /// Speakers by row of `MESSNAME.TEXB`: what each name plate says.
 pub const SPEAKERS: [&str; 38] = [
@@ -56,6 +57,38 @@ pub const SPEAKERS: [&str; 38] = [
     "客",
     "宅配便",
 ];
+
+/// How much wider the original's bold ＭＳ Ｐ明朝 is than the plain one, in
+/// ems, measured in its screenshots.
+const BOLD_SPACING: f32 = 0.02;
+
+/// The fonts of the game: the player's, or ＭＳ Ｐゴシック and ＭＳ Ｐ明朝 when
+/// they keep the game's own.
+pub struct Fonts {
+    pub main: Font,
+    mincho: Option<Font>,
+}
+
+impl Fonts {
+    pub fn load(choice: FontChoice) -> Result<Self, String> {
+        let mut main = choice.load(FontFamily::Gothic)?;
+        let mut mincho = (choice == FontChoice::Original)
+            .then(|| choice.load(FontFamily::Mincho).ok())
+            .flatten();
+        for font in std::iter::once(&mut main).chain(&mut mincho) {
+            font.set_bold_spacing(BOLD_SPACING);
+        }
+        Ok(Self { main, mincho })
+    }
+
+    /// The font for text in ＭＳ Ｐ明朝 (`true`) or ＭＳ Ｐゴシック.
+    pub fn get(&mut self, mincho: bool) -> &mut Font {
+        match &mut self.mincho {
+            Some(font) if mincho => font,
+            _ => &mut self.main,
+        }
+    }
+}
 
 /// The look of the original at the player's default settings: the window as
 /// it is drawn, and lighter below the default opacity.
@@ -212,6 +245,8 @@ pub struct Shown<'a> {
     pub name: Option<&'a str>,
     /// Height and colour of a written name.
     pub name_look: (i32, Color),
+    /// The font of the message.
+    pub face: Face,
     pub pace: Pace,
     pub hover: Option<Button>,
     /// How long the mark has been there, if it is.
@@ -329,7 +364,7 @@ impl Window {
     pub fn draw(
         &self,
         canvas: &mut Canvas,
-        font: &mut Font,
+        fonts: &mut Fonts,
         pen: &mut Pen,
         message: &Message,
         look: &Look,
@@ -356,17 +391,23 @@ impl Window {
             }
         }
         if shown.plate >= 0 {
-            self.draw_name(canvas, font, pen, shown, look);
+            self.draw_name(canvas, &mut fonts.main, pen, shown, look);
         }
         if message.state == State::Done {
             return;
         }
-        let style = style(look, message.color());
+        let style = TextStyle {
+            bold: shown.face.bold,
+            ..style(look, message.color())
+        };
+        let font = fonts.get(shown.face.mincho);
+        pen.set_mincho(shown.face.mincho);
         let drop = font.em_drop(look.size);
         for (i, line) in message.shown_lines().iter().enumerate() {
             let y = (t.y + i as i32 * look.line) as f32 - drop;
             pen.line(canvas, font, t.x as f32, y, line, style);
         }
+        pen.set_mincho(false);
         if let Some(ms) = shown.mark {
             // `FUN_10002a90`.
             let mark = &self.marks[match pace {
