@@ -1679,6 +1679,25 @@ impl Session for Game {
         self.mode == Mode::Title
     }
 
+    /// The right button leaves a picture of the CG mode and a uniform;
+    /// anywhere else it opens the popup menu, here the pause menu.
+    fn own_screen(&self) -> bool {
+        self.extras.as_ref().is_some_and(Extras::viewing)
+            || self.screen.as_ref().is_some_and(Screen::can_cancel)
+    }
+
+    fn in_scene(&self) -> bool {
+        self.scene_from.is_some()
+    }
+
+    /// 回想メニューに戻る of the popup menu.
+    fn leave_scene(&mut self) {
+        if self.in_scene() && self.vm.leave_nested() {
+            self.silence();
+            self.scene_over(0);
+        }
+    }
+
     /// `Movie.mod` hides the pointer while it plays (`0x100014c0`).
     fn hides_pointer(&self) -> bool {
         self.movie.is_some()

@@ -70,6 +70,12 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
     ("pause.menu", "Main menu", "Menú principal", "タイトルへ"),
     ("pause.extras", "Extras", "Extras", "おまけ"),
     (
+        "pause.scenes",
+        "Scene list",
+        "Lista de escenas",
+        "回想メニューに戻る",
+    ),
+    (
         "pause.library",
         "Change game",
         "Cambiar juego",

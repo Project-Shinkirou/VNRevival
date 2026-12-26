@@ -1250,7 +1250,66 @@ fn the_replay_mode_comes_back_after_a_scene() {
     p.faded();
     assert_eq!(p.game.music.as_ref().unwrap().name, "01メインテーマ");
     assert_eq!(p.extras().lit(), Some(7));
+
+    // Left halfway, from the pause menu.
+    assert!(!p.game.in_scene() && !p.game.own_screen());
+    p.click_chip(7);
+    p.message();
+    assert!(p.game.in_scene() && !p.game.history().is_empty());
+    p.game.leave_scene();
+    assert!(!p.game.in_scene() && p.game.history.is_empty());
+    p.faded();
+    assert_eq!(p.game.mode, Mode::Extras);
+    assert_eq!(p.game.music.as_ref().unwrap().name, "01メインテーマ");
+    assert_eq!(p.extras().lit(), Some(7));
     p.leave_extras(12);
+}
+
+/// The credits are seven pictures, the last one longer, over their music
+/// and without the window; a click passes one, and they end the game.
+#[test]
+fn the_staff_roll_plays() {
+    let Some(mut game) = open() else { return };
+    let song = game.assets.music("エンディング", false).unwrap().frames();
+    let song = song as u64 / u64::from(vnr_core::audio::SAMPLE_RATE);
+    let mut length = |click: bool| {
+        game.reset();
+        game.vm.start("ENDING").unwrap();
+        let mut waits = Vec::new();
+        let mut waiting = false;
+        let start = game.frame;
+        while game.mode != Mode::Ended {
+            game.frame += 1;
+            let now = matches!(game.mode, Mode::Wait { .. });
+            if now && !waiting {
+                assert!(!game.window_shown);
+                assert_eq!(game.music.as_ref().unwrap().name, "エンディング");
+                let Some(Base::Event(path)) = &game.stage.base else {
+                    panic!("no picture");
+                };
+                let sprite = game.assets.sprite(path).unwrap();
+                assert_eq!((sprite.width, sprite.height), (800, 600));
+                waits.push(path.clone());
+            }
+            waiting = now;
+            game.clicked = click && now;
+            game.tick();
+            game.run();
+            assert!(game.frame - start < 60 * 60 * 5, "it does not end");
+        }
+        assert_eq!(game.event.take(), Some(SessionEvent::ToMenu));
+        assert_eq!(
+            waits,
+            [1, 2, 3, 4, 5, 6, 7].map(|n| format!("GRAPHIC/END/END{n}.CGD"))
+        );
+        (game.frame - start) / u64::from(FPS)
+    };
+    // 6 × 26 s and 36 s of pictures, and 8 fades of 4 s.
+    let whole = length(false);
+    assert!((224..226).contains(&whole), "{whole} s");
+    assert!(song <= whole, "the song is cut: {song} s");
+    let passed = length(true);
+    assert!((32..34).contains(&passed), "only the fades: {passed} s");
 }
 
 /// The interface's own list plays every scene to its end.

@@ -213,6 +213,15 @@ pub trait Session {
         false
     }
 
+    /// Whether a scene picked in the game's own replay mode is running, so
+    /// that the pause menu can offer to leave it.
+    fn in_scene(&self) -> bool {
+        false
+    }
+
+    /// Leaves that scene for the game's own scene list.
+    fn leave_scene(&mut self) {}
+
     /// Whether a screen of the game's own (its history) is open. It takes
     /// every input meanwhile, so the interface's shortcuts wait.
     fn own_screen(&self) -> bool {

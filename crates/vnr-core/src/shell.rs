@@ -343,6 +343,8 @@ enum Action {
     Load(usize),
     /// Leave the game for the main menu.
     ToMenu,
+    /// Leave a scene for the game's own scene list.
+    LeaveScene,
     /// Replace the top screen.
     Replace(Screen),
     /// Leave the game for the library.
@@ -1145,6 +1147,11 @@ impl Shell {
                 self.finish_slot(result, true);
             }
             Action::ToMenu => self.back_to_menu(),
+            Action::LeaveScene => {
+                self.screens.pop();
+                self.set_auto(false);
+                self.session.leave_scene();
+            }
             Action::Replace(screen) => {
                 self.screens.pop();
                 self.screens.push(screen);
@@ -1228,7 +1235,7 @@ impl Shell {
                     }
                     let picked = list_input(event, &rects, focus);
                     if let Some(i) = picked.filter(|&i| self.pause_enabled(i)) {
-                        let action = match PAUSE_ITEMS[i] {
+                        let action = match self.pause_key(i) {
                             "pause.resume" => Action::Close,
                             "pause.save" => Action::Push(self.slots_screen(true, false)),
                             "pause.load" => Action::Push(self.slots_screen(false, false)),
@@ -1245,6 +1252,7 @@ impl Shell {
                             "pause.extras" => {
                                 Action::Replace(self.extras_screen(false, extras::GALLERY))
                             }
+                            "pause.scenes" => Action::LeaveScene,
                             "pause.library" => Action::ChangeGame,
                             "pause.auto" => {
                                 self.set_auto(!self.auto);
@@ -1413,11 +1421,20 @@ impl Shell {
         }
     }
 
-    fn pause_enabled(&self, i: usize) -> bool {
+    /// Item `i` of the pause menu. A scene of the game's own replay mode
+    /// has the way back to its list in place of the extras.
+    fn pause_key(&self, i: usize) -> &'static str {
         match PAUSE_ITEMS[i] {
+            "pause.extras" if self.session.in_scene() => "pause.scenes",
+            key => key,
+        }
+    }
+
+    fn pause_enabled(&self, i: usize) -> bool {
+        match self.pause_key(i) {
             "pause.save" => self.can_save(),
             "pause.load" => self.slots.is_some(),
-            "pause.history" => self.session.can_save(),
+            "pause.history" => self.session.can_save() || self.session.in_scene(),
             "pause.extras" => self.extras && !self.replaying && self.session.at_title(),
             "pause.library" => self.launcher.is_some(),
             _ => true,
@@ -1569,7 +1586,7 @@ impl Shell {
                 ui::heading(canvas, &mut self.font, panel, &title);
                 for (i, r) in rects.into_iter().enumerate() {
                     let state = State::of(*focus == Some(i), self.pause_enabled(i));
-                    let text = self.strings.get(PAUSE_ITEMS[i]).to_string();
+                    let text = self.strings.get(self.pause_key(i)).to_string();
                     ui::button(canvas, &mut self.font, r, &text, state);
                 }
             }
@@ -2091,6 +2108,8 @@ mod tests {
         /// The game has a history screen of its own, and it is open.
         own_history: bool,
         history_open: bool,
+        /// A scene of the game's own replay mode is running.
+        in_scene: bool,
         /// Escape presses received.
         escapes: usize,
     }
@@ -2187,6 +2206,14 @@ mod tests {
 
         fn own_screen(&self) -> bool {
             self.0.borrow().history_open
+        }
+
+        fn in_scene(&self) -> bool {
+            self.0.borrow().in_scene
+        }
+
+        fn leave_scene(&mut self) {
+            self.0.borrow_mut().in_scene = false;
         }
 
         fn pointer(&self) -> Option<Arc<Pointer>> {
@@ -2735,6 +2762,50 @@ mod tests {
         log.borrow_mut().own_history = false;
         step(&mut shell, &mixer, &mut canvas, &[InputEvent::Wheel(1)]);
         assert!(matches!(shell.screens.last(), Some(Screen::History { .. })));
+    }
+
+    /// A scene of the game's own replay mode is left from the pause menu,
+    /// where the extras are otherwise.
+    #[test]
+    fn the_pause_menu_leaves_a_scene() {
+        let Some(font) = font() else { return };
+        let log = Rc::new(RefCell::new(Log::default()));
+        let mut shell = Shell::new(
+            Box::new(Counter(log.clone())),
+            font,
+            ShellOptions::default(),
+        );
+        let mut settings = shell.settings().clone();
+        settings.start = StartScreen::Original;
+        shell.set_settings(settings);
+        let mut canvas = Canvas::new(ui::WIDTH, ui::HEIGHT);
+        let mixer = Mixer::new(2);
+        step(&mut shell, &mixer, &mut canvas, &[]);
+        assert!(shell.in_game());
+        let extras = PAUSE_ITEMS
+            .iter()
+            .position(|&k| k == "pause.extras")
+            .unwrap();
+        assert_eq!(shell.pause_key(extras), "pause.extras");
+        assert!(!shell.pause_enabled(extras), "not at the title");
+
+        log.borrow_mut().in_scene = true;
+        assert_eq!(shell.pause_key(extras), "pause.scenes");
+        let item = pause_rects()[extras];
+        step(
+            &mut shell,
+            &mixer,
+            &mut canvas,
+            &[InputEvent::KeyDown(Key::Escape)],
+        );
+        step(
+            &mut shell,
+            &mixer,
+            &mut canvas,
+            &[click(item.x + 5, item.y + 5)],
+        );
+        assert!(!log.borrow().in_scene);
+        assert!(shell.in_game(), "the game goes on");
     }
 
     /// "Unlock all" belongs to each game: it is kept in the game's save

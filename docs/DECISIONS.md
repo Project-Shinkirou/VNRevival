@@ -203,3 +203,11 @@ open all together with the title's second page, since the original keeps
 none of them locked. Tracks and scenes have the names written on the
 original's buttons. The original's picture viewer can scroll a picture
 larger than the screen, but the game has none, so that is left out.
+
+**D30. サマー・ラディッシュ・バケーション！！ opens VNRevival's pause menu in
+place of the original's right-click menu.** The original's is a plain
+Windows menu with nearly the same entries. A scene picked in the game's own
+replay mode has "Scene list" there (回想メニューに戻る), where the extras
+are otherwise (`Session::in_scene`, `Session::leave_scene`), and its
+history. The right button still leaves a picture of the CG mode or a
+uniform being looked at, as in the original.

@@ -443,7 +443,8 @@ impl Machine {
         started
     }
 
-    fn leave_nested(&mut self) -> bool {
+    /// Leaves the script of [`Machine::run_nested`], if there is one.
+    pub fn leave_nested(&mut self) -> bool {
         let Some(outer) = self.outer.pop() else {
             return false;
         };

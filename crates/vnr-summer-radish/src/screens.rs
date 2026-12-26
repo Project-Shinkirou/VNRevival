@@ -354,7 +354,12 @@ impl Screen {
 
     /// The right button or Escape: away from the uniform shown.
     pub fn cancel(&mut self) -> Option<Cue> {
-        matches!(self.view, View::Shown(_) | View::Sure(_)).then(|| self.back())?
+        self.can_cancel().then(|| self.back())?
+    }
+
+    /// Whether a uniform is shown, which the right button leaves.
+    pub fn can_cancel(&self) -> bool {
+        matches!(self.view, View::Shown(_) | View::Sure(_))
     }
 
     fn ask(&mut self, point: (i32, i32)) -> Option<Cue> {

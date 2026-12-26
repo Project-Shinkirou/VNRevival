@@ -564,7 +564,7 @@ impl Extras {
         self.lit
     }
 
-    #[cfg(test)]
+    /// Whether a picture is being looked at.
     pub fn viewing(&self) -> bool {
         self.view.is_some()
     }
