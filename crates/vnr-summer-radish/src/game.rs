@@ -16,8 +16,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use overflow_mainsystem::xml_save::{Record, Value};
+use overflow_mainsystem::text::Translation;
+use overflow_mainsystem::xml_save::{Record, Value, slots};
 use overflow_mainsystem::xml_script::{BGM_FADE_MS, BYTE_PICTURES, PLACES, PLAYER_NAME_BASE};
+use serde::Deserialize;
+use vnr_core::mods::{self, ModEntry};
 use vnr_core::mpeg::Movie;
 use vnr_core::ui::Surface;
 use vnr_core::{
@@ -34,10 +37,12 @@ use crate::assets::{self, Assets, Kind, effect_path, picture_path, voice_path};
 use crate::config::{Config, NAMES};
 use crate::extras::{self, Extras};
 use crate::names;
+use crate::options;
 use crate::screens::{self, Cue, Screen};
 use crate::stage::{self, Positions, Stage};
+use crate::store::{self, Options, Store};
 use crate::title::{self, Pick, Title};
-use crate::vm::{Answer, Line, Machine, Request, START, Stop};
+use crate::vm::{Answer, Library, Line, Machine, Request, START, Said, Stop};
 use crate::window::{self, Button, Item, SPEAKERS, Shown, Window};
 
 /// Mixer channels: music has two that take turns.
@@ -78,6 +83,12 @@ const QUIT_RESTART: i32 = 1;
 /// Input does not end the movie before this (`0x10004fa0` of
 /// `Graphic.sdll`, `0x10001820` of `Movie.mod`).
 const MOVIE_HELD_MS: u64 = 1000;
+
+/// How often what is kept across games is written if it changed.
+const STORE_FRAMES: u64 = 10 * FPS as u64;
+/// The original's own settings.
+const PROFILE: &str = "SAVE/SMRADISH.INI";
+const TRANSLATION_OPTION: &str = "translation";
 
 /// Set in the colour set of a sung line: its voice moves no mouth.
 const SUNG: i32 = 0x8000;
@@ -121,13 +132,16 @@ enum Mode {
     Ended,
 }
 
-/// One line of the history.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Entry {
-    speaker: Option<String>,
-    text: String,
-    voice: Option<String>,
+/// `names` of a `mod.json`: the hero's default names in the translation's
+/// language.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+struct ModNames {
+    surname: Option<String>,
+    given: Option<String>,
 }
+
+type Mod = ModEntry<ModNames>;
 
 /// What comes once the title has faded out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +181,14 @@ pub struct Game {
     vm: Machine,
     assets: Assets,
     config: Config,
+    /// The game's own values of the switches.
+    shipped: Config,
+    store: Store,
+    options: Options,
+    mods_dir: Option<PathBuf>,
+    mods: Vec<Mod>,
+    /// The names of the translation in use.
+    mod_names: ModNames,
     positions: Positions,
     window: Window,
     font: Font,
@@ -230,7 +252,6 @@ pub struct Game {
     /// Frames the finished message has waited.
     end_wait: u64,
     clicked: bool,
-    history: Vec<Entry>,
 }
 
 fn load_font(player: &PlayerSettings) -> Result<Font, BackendError> {
@@ -248,7 +269,14 @@ impl Game {
     pub fn new(root: &Path, title: String) -> Result<Self, BackendError> {
         let library = Arc::new(assets::library(root)?);
         let mut assets = Assets::open(root)?;
-        let config = Config::read(&assets.profile("CONFIG")?);
+        let shipped = Config::read(&assets.profile("CONFIG")?);
+        let mut config = shipped.clone();
+        if let Some(path) = vnr_core::resolve_ci(root, PROFILE)
+            && let Ok(data) = std::fs::read(path)
+            && let Ok(profile) = assets::read_profile(&data)
+        {
+            config.take_profile(&profile);
+        }
         let positions = Positions::read(&assets.profile("GRAPHIC")?);
         let window = Window::load(&mut assets)?;
         let files = extras::Files::load(&mut assets)?;
@@ -262,7 +290,13 @@ impl Game {
             root: root.to_path_buf(),
             vm,
             assets,
+            shipped,
             config,
+            store: Store::default(),
+            options: Options::default(),
+            mods_dir: None,
+            mods: Vec::new(),
+            mod_names: ModNames::default(),
             positions,
             window,
             font: load_font(&player)?,
@@ -306,8 +340,102 @@ impl Game {
             auto: false,
             end_wait: 0,
             clicked: false,
-            history: Vec::new(),
         })
+    }
+
+    /// Where VNRevival keeps this game's saves, options and globals (the
+    /// first time, those of the original's `SAVE`).
+    pub fn set_saves_dir(&mut self, dir: Option<PathBuf>) {
+        let Some(dir) = dir else { return };
+        let (store, globals) = Store::open(dir, &self.root, self.vm.library());
+        self.options = store.options();
+        self.store = store;
+        if let Some(globals) = globals {
+            self.vm.globals = globals;
+        }
+        for (key, &on) in &self.options.settings {
+            options::set(&mut self.config, key, on);
+        }
+        self.config.set_globals(&mut self.vm.globals.variables);
+        self.load_translation();
+    }
+
+    pub fn set_mods_dir(&mut self, dir: Option<PathBuf>) {
+        self.mods = dir.as_deref().map(mods::list).unwrap_or_default();
+        self.mods_dir = dir;
+        self.load_translation();
+    }
+
+    fn load_translation(&mut self) {
+        // Without a mod the scripts are the original ones already.
+        let Some(wanted) = (self.options.translation.clone()).filter(|_| self.mods_dir.is_some())
+        else {
+            return;
+        };
+        if let Err(e) = self.use_translation(Some(&wanted)) {
+            eprintln!("could not use the translation: {e}");
+        }
+    }
+
+    /// Uses the texts of a mod, or the original ones. What is on screen
+    /// stays; an error changes nothing.
+    fn use_translation(&mut self, id: Option<&str>) -> Result<(), String> {
+        let pack = assets::script_pack(&self.root)?;
+        let (library, names) = match id {
+            Some(id) => {
+                let dir = self.mods_dir.as_deref().ok_or("there is no mods folder")?;
+                let found = (self.mods.iter().find(|m| m.id == id))
+                    .ok_or_else(|| format!("there is no mod {id} in {}", dir.display()))?;
+                let (translation, issues) = Translation::load_dir(&mods::text_dir(&dir.join(id)))
+                    .map_err(|e| e.to_string())?;
+                mods::report(id, &issues);
+                let (library, issues) = Library::open_translated(&pack, &translation)?;
+                mods::report(id, &issues);
+                (library, found.info.names.clone())
+            }
+            None => (Library::open(&pack)?, ModNames::default()),
+        };
+        self.vm.set_library(Arc::new(library));
+        self.mod_names = names;
+        Ok(())
+    }
+
+    fn translation_option(&self, language: Language) -> GameOption {
+        let (label, original) = match language {
+            Language::English => ("Translation", "Original (Japanese)"),
+            Language::Spanish => ("Traducción", "Original (japonés)"),
+            Language::Japanese => ("翻訳", "オリジナル（日本語）"),
+        };
+        let mut choices = vec![(String::new(), original.to_string())];
+        choices.extend(self.mods.iter().map(|m| (m.id.clone(), m.label())));
+        let value = (self.options.translation.as_ref())
+            .filter(|id| choices.iter().any(|(c, _)| c == *id))
+            .cloned()
+            .unwrap_or_default();
+        let hint = self.mods_dir.as_ref().map(|d| {
+            let folder = d.display();
+            match language {
+                Language::English => format!("Translations are installed in {folder}"),
+                Language::Spanish => format!("Las traducciones se instalan en {folder}"),
+                Language::Japanese => format!("翻訳は {folder} に入れます"),
+            }
+        });
+        GameOption {
+            id: TRANSLATION_OPTION.into(),
+            label: label.into(),
+            value,
+            default: String::new(),
+            max_chars: 0,
+            hint,
+            choices,
+        }
+    }
+
+    fn store_globals(&mut self) {
+        let result = (self.store).store(&self.vm.globals, self.vm.library());
+        if let Err(e) = result {
+            eprintln!("could not save what the game keeps: {e}");
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -342,7 +470,6 @@ impl Game {
         self.music = None;
         self.skipping = false;
         self.end_wait = 0;
-        self.history.clear();
         self.event = None;
         self.mode = Mode::Running;
     }
@@ -365,6 +492,8 @@ impl Game {
 
     /// The script ended with `code`.
     fn quit(&mut self, code: i32) {
+        // `Engine_Run` writes the globals after each run.
+        self.store_globals();
         if !self.original || code != QUIT_RESTART {
             return self.end();
         }
@@ -391,11 +520,18 @@ impl Game {
 
     /// Goes back to the last of the recorded steps of a game.
     pub fn go_to(&mut self, steps: Vec<Record>) -> Result<(), String> {
-        let last = (steps.len().checked_sub(1)).ok_or("the save has no steps")?;
+        self.vm.check(&steps)?;
+        let last = steps.len() - 1;
         self.reset();
         self.booting = false;
         self.vm.set_history(steps);
         self.vm.replay_to(last)
+    }
+
+    /// Goes back to step `n` of the game under way.
+    fn go_back_to(&mut self, n: usize) -> Result<(), String> {
+        let steps = self.vm.history().get(..=n).ok_or("there is no such step")?;
+        self.go_to(steps.to_vec())
     }
 
     // --- sound
@@ -540,12 +676,60 @@ impl Game {
         }
     }
 
+    /// A name of the translation's, if it has one.
+    fn mod_name(&self, i: usize) -> Option<&str> {
+        match i {
+            0 => self.mod_names.surname.as_deref(),
+            1 => self.mod_names.given.as_deref(),
+            _ => None,
+        }
+        .filter(|name| !name.is_empty())
+    }
+
+    /// `name` as shown: the game's own name `i` is the translation's.
+    fn shown_name(&self, i: usize, name: &str) -> String {
+        (self.mod_name(i))
+            .filter(|_| self.config.names.get(i).is_some_and(|own| own == name))
+            .unwrap_or(name)
+            .to_string()
+    }
+
+    /// Whether the hero's name is there: from the name entry on.
+    fn has_names(&self) -> bool {
+        self.vm.locals.contains_key("PlayerName00") && !self.vm.replaying()
+    }
+
+    /// The names of the game under way, or those a new one starts with.
+    fn names_now(&self) -> [String; NAMES] {
+        std::array::from_fn(|i| {
+            if self.has_names() {
+                return self.shown_name(i, &self.name(i));
+            }
+            let own = &self.config.names[i];
+            let typed = names::typed(&self.vm.globals.variables, i).unwrap_or(own);
+            self.shown_name(i, typed)
+        })
+    }
+
+    /// Gives the hero of the game under way another name, in the steps
+    /// recorded so far too: a save made now brings it back.
+    fn rename(&mut self, i: usize, name: String) {
+        (self.vm).rewrite_local(&format!("PlayerName{i:02}"), &Value::Str(name));
+        let changed = (0..NAMES)
+            .filter(|&i| self.name(i) != self.config.names[i])
+            .fold(0, |c, i| c | if i < 2 { RENAMED } else { READ_OTHERWISE });
+        (self.vm).rewrite_local("ChangePlayerName", &Value::Int(changed));
+    }
+
     /// `ExpandPlayerNames` (`0x10003e20`).
     fn expand(&self, text: &str) -> String {
         let mut out = String::with_capacity(text.len());
         for c in text.chars() {
             match (c as u32).checked_sub(PLAYER_NAME_BASE as u32) {
-                Some(n @ 0..8) => out.push_str(&self.name(n as usize)),
+                Some(n @ 0..8) => {
+                    let n = n as usize;
+                    out.push_str(&self.shown_name(n, &self.name(n)));
+                }
                 _ => out.push(c),
             }
         }
@@ -573,15 +757,37 @@ impl Game {
         self.vm.local_int("ChangePlayerName") & how != 0
     }
 
+    /// Who says a line. The name plate says the default name of the hero.
+    fn speaker(&self, line: &Line) -> Option<String> {
+        match line.name_plate {
+            0 if self.plate_written() => Some(self.shown_name(1, &self.name(1))),
+            n => (usize::try_from(n).ok())
+                .and_then(|n| SPEAKERS.get(n))
+                .map(|s| s.to_string()),
+        }
+    }
+
+    /// Whether the hero's plate is written: its picture has his default
+    /// name in Japanese.
+    fn plate_written(&self) -> bool {
+        self.renamed(RENAMED) || self.mod_name(1).is_some()
+    }
+
+    /// The voice of a line, if its character has it on.
+    fn voice(&self, line: &Line) -> Option<String> {
+        let on = (self.config.character(line.style)).is_none_or(|c| c.voice != Some(false));
+        (line.renamed_voice.clone())
+            .filter(|v| !v.is_empty() && self.renamed(READ_OTHERWISE))
+            .or_else(|| line.voice.clone())
+            .filter(|_| on)
+    }
+
     /// `Message_Show` (`0x10004030`).
     fn show_message(&mut self, line: Line) {
         let text = self.expand(&line.text);
         let character = line.style & 0xfff;
-        let (color, on) = (self.config.character(line.style))
-            .map_or((Color::WHITE, true), |c| (c.color, c.voice));
-        let renamed =
-            (line.renamed_voice.clone()).filter(|v| !v.is_empty() && self.renamed(READ_OTHERWISE));
-        let voice = renamed.or_else(|| line.voice.clone()).filter(|_| on);
+        let color = (self.config.character(line.style)).map_or(Color::WHITE, |c| c.color);
+        let voice = self.voice(&line);
         self.lip = None;
         if let Some(voice) = &voice
             && !(self.skipping && self.may_skip(&line))
@@ -592,17 +798,7 @@ impl Game {
                 frame: 0,
             });
         }
-        let speaker = match line.name_plate {
-            0 if self.renamed(RENAMED) => Some(self.name(1)),
-            n => (usize::try_from(n).ok())
-                .and_then(|n| SPEAKERS.get(n))
-                .map(|s| s.to_string()),
-        };
-        self.remember(Entry {
-            speaker: speaker.clone(),
-            text: text.clone(),
-            voice: voice.clone(),
-        });
+        let speaker = self.speaker(&line);
         let mut message = Message::new(
             &mut self.font,
             None,
@@ -621,11 +817,28 @@ impl Game {
         self.mode = Mode::Message;
     }
 
-    fn remember(&mut self, entry: Entry) {
-        self.history.push(entry);
-        if self.history.len() > HISTORY_LIMIT {
-            self.history.remove(0);
-        }
+    /// The history, with the step of each line. It is read from the
+    /// recorded steps, so a loaded game has its own.
+    fn told(&self) -> Vec<(usize, HistoryEntry)> {
+        let said = self.vm.said();
+        let first = said.len().saturating_sub(HISTORY_LIMIT);
+        (said[first..].iter())
+            .map(|(step, said)| {
+                let entry = match said {
+                    Said::Line(line) => HistoryEntry {
+                        speaker: self.speaker(line),
+                        text: self.expand(&line.text),
+                        voice: self.voice(line),
+                    },
+                    Said::Choice(text) => HistoryEntry {
+                        speaker: None,
+                        text: format!("→ {}", self.expand(text)),
+                        voice: None,
+                    },
+                };
+                (*step, entry)
+            })
+            .collect()
     }
 
     /// Whether skipping passes a line.
@@ -787,16 +1000,11 @@ impl Game {
 
     // --- the title
 
-    /// Whether the title has つづきから: not before there are saves.
-    fn has_saves(&self) -> bool {
-        false
-    }
-
     /// `EASYTITLE` (`Fn_EASYTITLE` `0x100010a0`).
     fn open_title(&mut self, ini: &str, page: i32) {
         let name = ini.rsplit('/').next().unwrap_or(ini);
         let name = name.split('.').next().unwrap_or(name);
-        let (vm, saves) = (&self.vm, self.has_saves());
+        let (vm, saves) = (&self.vm, self.store.has_saves());
         let shown = |name: &str, flag: &str| match name {
             "START" | "CONFIG" | "EXIT" => true,
             "LOAD" => saves,
@@ -1446,11 +1654,6 @@ impl Game {
         let Some(item) = items.get(i).cloned() else {
             return;
         };
-        self.remember(Entry {
-            speaker: None,
-            text: format!("→ {}", item.text),
-            voice: None,
-        });
         self.answer(Answer::Number(item.number));
     }
 
@@ -1602,9 +1805,8 @@ impl Game {
         };
         let can_save = self.can_save();
         if let Some((message, line)) = &self.message {
-            // The hero's plate says his default name.
             let written =
-                (line.name_plate == 0 && self.renamed(RENAMED)).then_some(message.speaker.as_str());
+                (line.name_plate == 0 && self.plate_written()).then_some(message.speaker.as_str());
             self.window.draw(
                 canvas,
                 &mut self.font,
@@ -1622,6 +1824,12 @@ impl Game {
                 },
             );
         }
+    }
+}
+
+impl Drop for Game {
+    fn drop(&mut self) {
+        self.store_globals();
     }
 }
 
@@ -1647,6 +1855,9 @@ impl Session for Game {
 
     fn update(&mut self, frame: &mut Frame<'_>) -> SessionEvent {
         self.frame = frame.number;
+        if frame.number.is_multiple_of(STORE_FRAMES) {
+            self.store_globals();
+        }
         if self.mixer.is_none() {
             self.mixer = Some(frame.mixer.clone());
             self.apply_volumes();
@@ -1712,14 +1923,44 @@ impl Session for Game {
     }
 
     fn options(&mut self, language: Language) -> Vec<GameOption> {
-        names::fields(&self.vm.globals.variables, &self.config.names, language)
+        if let Some(dir) = &self.mods_dir {
+            self.mods = mods::list(dir);
+        }
+        let own = std::array::from_fn(|i| self.shown_name(i, &self.config.names[i]));
+        let mut fields = names::fields(&self.names_now(), &own, language);
+        fields.push(self.translation_option(language));
+        fields.extend(options::fields(&self.config, &self.shipped, language));
+        fields
     }
 
     fn set_option(&mut self, id: &str, value: &str) -> Result<(), String> {
-        names::set(&mut self.vm.globals.variables, id, value)?;
-        // A game under way takes the new name too.
-        if self.vm.in_game() && !self.vm.replaying() {
-            self.default_names();
+        if let Some(i) = names::index(id) {
+            let own = &self.config.names[i];
+            let shown = self.shown_name(i, own);
+            // The translation's name stands for the game's own.
+            let value = if value == shown { own } else { value };
+            let name = names::set(&mut self.vm.globals.variables, i, &shown, value)?;
+            // A game under way takes the new name too.
+            if self.has_names() {
+                self.rename(i, name);
+            }
+            self.store_globals();
+            return Ok(());
+        }
+        if id == TRANSLATION_OPTION {
+            let wanted = (!value.is_empty()).then_some(value);
+            self.use_translation(wanted)?;
+            self.options.translation = wanted.map(str::to_string);
+        } else {
+            let on = options::parse(value)?;
+            if !options::set(&mut self.config, id, on) {
+                return Err(format!("no option {id}"));
+            }
+            self.options.settings.insert(id.to_string(), on);
+            self.config.set_globals(&mut self.vm.globals.variables);
+        }
+        if let Err(e) = self.store.store_options(&self.options) {
+            eprintln!("could not save the game options: {e}");
         }
         Ok(())
     }
@@ -1734,26 +1975,57 @@ impl Session for Game {
         }
     }
 
+    /// From `GAMESTART` on, but not in a scene of the replay mode.
     fn can_save(&self) -> bool {
-        false
+        self.vm.in_game()
+            && !self.in_scene()
+            && matches!(
+                self.mode,
+                Mode::Message | Mode::Choice { .. } | Mode::Screen
+            )
     }
 
     fn save(&self) -> Result<SaveData, String> {
-        Err("this game cannot be saved yet".into())
+        let progress = match self.vm.locals.get(slots::PROGRESS) {
+            Some(Value::Str(text)) => text.clone(),
+            _ => String::new(),
+        };
+        // The last line said: a game loaded at a choice shows no message.
+        let excerpt = (self.told().pop())
+            .map(|(_, said)| said.text)
+            .unwrap_or_default();
+        Ok(SaveData {
+            payload: store::save(self.vm.history())?,
+            chapter: progress,
+            excerpt,
+        })
     }
 
-    fn load(&mut self, _data: &SaveData) -> Result<(), String> {
-        Err("this game cannot be saved yet".into())
+    fn load(&mut self, data: &SaveData) -> Result<(), String> {
+        self.go_to(store::load(&data.payload)?)
     }
 
     fn history(&self) -> Vec<HistoryEntry> {
-        (self.history.iter())
-            .map(|e| HistoryEntry {
-                speaker: e.speaker.clone(),
-                text: e.text.clone(),
-                voice: e.voice.clone(),
-            })
-            .collect()
+        self.told().into_iter().map(|(_, entry)| entry).collect()
+    }
+
+    /// ここから再開 of the original's history.
+    fn can_resume(&self) -> bool {
+        self.can_save()
+    }
+
+    fn resume_from(&mut self, index: usize) -> Result<(), String> {
+        let step = self.told().get(index).map(|(step, _)| *step);
+        self.go_back_to(step.ok_or("there is no such line")?)
+    }
+
+    /// 一つ前の選択肢に戻る of the original's popup menu.
+    fn can_choose_again(&self) -> bool {
+        self.can_save() && self.vm.previous_choice().is_some()
+    }
+
+    fn choose_again(&mut self) -> Result<(), String> {
+        self.go_back_to(self.vm.previous_choice().ok_or("there was no choice")?)
     }
 
     fn play_voice(&mut self, voice: &str) {

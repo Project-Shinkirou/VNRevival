@@ -207,6 +207,28 @@ pub trait Session {
         false
     }
 
+    /// Whether the player can go on from any line of the history (see
+    /// [`Session::resume_from`]).
+    fn can_resume(&self) -> bool {
+        false
+    }
+
+    /// Goes back to entry `index` of [`Session::history`]: the game goes on
+    /// from there.
+    fn resume_from(&mut self, _index: usize) -> Result<(), String> {
+        Err("this game cannot go back".into())
+    }
+
+    /// Whether the game can go back to the last choice taken.
+    fn can_choose_again(&self) -> bool {
+        false
+    }
+
+    /// Goes back to that choice.
+    fn choose_again(&mut self) -> Result<(), String> {
+        Err("this game cannot go back".into())
+    }
+
     /// Whether the game's own title waits for the player, so that the
     /// interface can offer the extras over it.
     fn at_title(&self) -> bool {

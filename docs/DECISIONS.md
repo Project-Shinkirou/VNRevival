@@ -211,3 +211,28 @@ replay mode has "Scene list" there (回想メニューに戻る), where the extr
 are otherwise (`Session::in_scene`, `Session::leave_scene`), and its
 history. The right button still leaves a picture of the CG mode or a
 uniform being looked at, as in the original.
+
+**D31. サマー・ラディッシュ・バケーション！！ keeps the original's file formats.**
+VNRevival's `GLOBAL.DAT` (variables, messages read, choices taken) has the
+original's format, and the first time it is copied from the original's
+`SAVE` folder, which is never written. A save holds the recorded steps as
+the bytes of a `LOCALnnnn.DAT`. The history is not saved: it is read again
+from the steps, as the original does, so it also follows the language in
+use. The original's own saved games are not listed. Voice and hair of each
+character start from `CONFIG.INI` and `SAVE\SMRADISH.INI`; what the player
+changes goes to `options.json`.
+
+**D32. A name changed during サマー・ラディッシュ・バケーション！！ is changed in
+the recorded steps too.** The original asks for the names only once.
+Without this, a save made after changing them would bring the old name
+back. A translation's own names (`names` in `mod.json`: `surname`,
+`given`) only replace the default ones when shown, so the voices that say
+the hero's name still play.
+
+**D33. Going back is part of the interface.** A game that can go back
+(`Session::can_choose_again`, `Session::can_resume`) has "Previous choice"
+in the pause menu, in the slot of the extras, which are for the title
+only, and "Go on from here" on each line of the history. Neither asks
+first; the original asks before going back to a choice. The list of saves to
+load shows the quick save too, once there is one, since not every game has
+a button to load it.

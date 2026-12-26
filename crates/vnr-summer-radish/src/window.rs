@@ -404,6 +404,7 @@ impl Window {
                 let (size, color) = shown.name_look;
                 let size = (size as f32 * look.size / GLYPH as f32).round();
                 let size = size.min(self.name.h as f32 - 4.0);
+                let size = fitted(font, name, size, w - 2 * CHOICE_MARGIN);
                 let style = TextStyle {
                     size,
                     ..style(look, color)
@@ -468,11 +469,26 @@ impl Window {
             let room = (a.w - l - r).max(0) as u32;
             canvas.blend_sprite_scaled(middle, a.x + l, a.y, room, a.h as u32);
             canvas.draw(right, a.x + a.w - r, a.y, 255);
-            let x = a.x as f32 + (a.w as f32 - font.measure(&item.text, look.size)) / 2.0;
-            let y = a.y as f32 + (a.h as f32 - look.size) / 2.0 - font.em_drop(look.size);
-            let style = style(look, self.colors[which]);
+            // A choice wider than the screen, in a translation, is smaller.
+            let size = fitted(font, &item.text, look.size, room as i32 - CHOICE_MARGIN);
+            let x = a.x as f32 + (a.w as f32 - font.measure(&item.text, size)) / 2.0;
+            let y = a.y as f32 + (a.h as f32 - size) / 2.0 - font.em_drop(size);
+            let style = TextStyle {
+                size,
+                ..style(look, self.colors[which])
+            };
             pen.line(canvas, font, x, y, &item.text, style);
         }
+    }
+}
+
+/// `size`, or the largest one at which `text` is no wider than `room`.
+fn fitted(font: &mut Font, text: &str, size: f32, room: i32) -> f32 {
+    let width = font.measure(text, size);
+    if width <= room as f32 {
+        size
+    } else {
+        (size * room as f32 / width).floor().max(1.0)
     }
 }
 

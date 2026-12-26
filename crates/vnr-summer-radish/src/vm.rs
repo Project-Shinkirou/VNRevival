@@ -23,9 +23,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use overflow_mainsystem::Pack;
+use overflow_mainsystem::text::{Issue, Translation};
 use overflow_mainsystem::xml_save::{Place, Record, Value};
 use overflow_mainsystem::xml_script::{
-    Node, Operator, ResourceView, TOPLADY_RESULTS, Target, ValueKind, XmlScript,
+    Message as MessageView, Node, Operator, ResourceView, TOPLADY_RESULTS, Target, ValueKind,
+    XmlScript,
 };
 
 /// The version of a script that is in no pack; a packed one has its own
@@ -111,6 +113,10 @@ impl Program {
         &self.name
     }
 
+    pub fn version(&self) -> u32 {
+        self.version
+    }
+
     /// Where a label starts; the top of the file without one.
     fn find(&self, label: &str) -> Option<usize> {
         if label.is_empty() {
@@ -146,13 +152,32 @@ pub struct Library {
 impl Library {
     /// The scripts of a `SCRIPT.cmp`.
     pub fn open(pack: &Path) -> Result<Self, String> {
+        Self::read(pack, |_, _| {})
+    }
+
+    /// The same with the texts of `translation`, and the problems found.
+    pub fn open_translated(
+        pack: &Path,
+        translation: &Translation,
+    ) -> Result<(Self, Vec<Issue>), String> {
+        let mut issues = Vec::new();
+        let library = Self::read(pack, |name, script| {
+            issues.extend(translation.apply_xml(name, script).1);
+        })?;
+        let names = library.programs.keys().map(String::as_str);
+        issues.extend(translation.unknown_scripts(names));
+        Ok((library, issues))
+    }
+
+    fn read(pack: &Path, mut change: impl FnMut(&str, &mut XmlScript)) -> Result<Self, String> {
         let fail = |what: &str, e: &dyn std::fmt::Display| format!("{what}: {e}");
         let shown = pack.display().to_string();
         let mut pack = Pack::open(pack).map_err(|e| fail(&shown, &e))?;
         let mut library = Self::default();
         for entry in pack.entries().to_vec() {
             let data = pack.read(&entry).map_err(|e| fail(&entry.name, &e))?;
-            let script = XmlScript::parse(&data).map_err(|e| fail(&entry.name, &e))?;
+            let mut script = XmlScript::parse(&data).map_err(|e| fail(&entry.name, &e))?;
+            change(&entry.name, &mut script);
             let mut program = Program::compile(&entry.name, &script);
             program.version = entry.reserved;
             library.insert(program);
@@ -225,6 +250,14 @@ pub struct Line {
     pub voice: Option<String>,
     /// Played instead of `voice` once the hero has been renamed.
     pub renamed_voice: Option<String>,
+}
+
+/// What a recorded step said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Said {
+    Line(Line),
+    /// The text of the choice taken.
+    Choice(String),
 }
 
 /// One choice of a `SELECT`.
@@ -458,9 +491,107 @@ impl Machine {
         true
     }
 
+    /// Uses other texts (a translation) for the same scripts; what runs
+    /// keeps its place, since only texts differ.
+    pub fn set_library(&mut self, library: Arc<Library>) {
+        let change = |program: &mut Arc<Program>| {
+            if let Some(new) = library.get(program.name()) {
+                *program = new.clone();
+            }
+        };
+        let outer = (self.outer.iter_mut()).map(|o| (&mut o.stack, &mut o.resource));
+        for (stack, resource) in outer.chain([(&mut self.stack, &mut self.resource)]) {
+            stack.iter_mut().for_each(|f| change(&mut f.program));
+            if let Some((program, _)) = resource {
+                change(program);
+            }
+        }
+        self.library = library;
+    }
+
+    pub fn library(&self) -> &Library {
+        &self.library
+    }
+
+    /// Changes a variable for the whole game: the steps recorded with
+    /// another value take this one too.
+    pub fn rewrite_local(&mut self, name: &str, value: &Value) {
+        for record in &mut self.history {
+            if let Record::Checkpoint { locals, .. } = record {
+                (locals.iter_mut())
+                    .filter(|(n, _)| n == name)
+                    .for_each(|(_, v)| *v = value.clone());
+            }
+        }
+        if let Some(old) = self.checkpoint.get_mut(name) {
+            *old = value.clone();
+        }
+        self.set_local(name, value.clone());
+    }
+
+    /// What the steps since the game (or the scene) began said, with the
+    /// number of each. The original's history reads the resources again
+    /// from their scripts too (`History_StepValue` `0x10001b70`).
+    pub fn said(&self) -> Vec<(usize, Said)> {
+        let mut said = Vec::new();
+        let mut program: Option<&Arc<Program>> = None;
+        let mut choices = None;
+        for (i, record) in self.history.iter().enumerate() {
+            match record {
+                Record::Checkpoint { place, .. } | Record::Call(place) | Record::Return(place) => {
+                    program = self.library.get(&place.file);
+                }
+                Record::Restart => said.clear(),
+                Record::Resource(no) => match program.and_then(|p| p.resource(*no)) {
+                    Some(ResourceView::Message(m)) => {
+                        let seen = program
+                            .is_some_and(|p| self.globals.is_set(p.name(), wtol(m.seen) as u16));
+                        said.push((i, Said::Line(line(&m, seen))));
+                    }
+                    Some(ResourceView::Choices(c)) => choices = Some((i, c)),
+                    _ => {}
+                },
+                // The maps and the uniforms have no texts.
+                Record::Choice { enabled: 0, .. } | Record::Other(_) => {}
+                Record::Choice { choice, .. } => {
+                    let taken = usize::try_from(*choice).ok();
+                    if let Some((at, c)) = choices.take()
+                        && let Some(c) = taken.and_then(|n| c.get(n))
+                    {
+                        said.push((at, Said::Choice(c.text.to_string())));
+                    }
+                }
+            }
+        }
+        said
+    }
+
+    /// The step of the last choice taken, if the game has had one: where
+    /// `Message_BackToChoice` (`0x10001b20`) goes back to. Maps and
+    /// uniforms do not count.
+    pub fn previous_choice(&self) -> Option<usize> {
+        let game = (self.history.iter()).rposition(|r| *r == Record::Restart)?;
+        let steps = &self.history[game..];
+        let taken = (steps.iter())
+            .rposition(|r| matches!(r, Record::Choice { enabled, .. } if *enabled != 0))?;
+        (steps[..taken].iter())
+            .rposition(|r| matches!(r, Record::Resource(_)))
+            .map(|step| game + step)
+    }
+
     /// The steps of the game so far: what a save holds.
     pub fn history(&self) -> &[Record] {
         &self.history
+    }
+
+    /// Whether `steps` can be gone back to with these scripts.
+    pub fn check(&self, steps: &[Record]) -> Result<(), String> {
+        let last = steps.iter().rev().find_map(|r| match r {
+            Record::Checkpoint { place, .. } => Some(place),
+            _ => None,
+        });
+        let place = last.ok_or("the recorded steps have no checkpoint")?;
+        self.load(&place.file, &place.label).map(|_| ())
     }
 
     /// Takes the steps of a save, to be followed by [`Machine::replay_to`].
@@ -891,14 +1022,7 @@ impl Machine {
                     return Err(format!("resource {no} is not a message"));
                 };
                 let flag = wtol(m.seen) as u16;
-                let line = Line {
-                    seen: self.globals.is_set(&program.name, flag),
-                    text: m.text.to_string(),
-                    name_plate: m.name_plate,
-                    style: m.style,
-                    voice: m.voice.map(String::from),
-                    renamed_voice: m.renamed_voice.map(String::from),
-                };
+                let line = line(&m, self.globals.is_set(&program.name, flag));
                 let pending = Pending::Read(program.name.clone(), flag);
                 self.waiting = Some((Request::Message(line), pending));
                 return Ok(None);
@@ -1075,6 +1199,17 @@ impl Machine {
 }
 
 const NIL: Value = Value::Nil(0);
+
+fn line(m: &MessageView<'_>, seen: bool) -> Line {
+    Line {
+        seen,
+        text: m.text.to_string(),
+        name_plate: m.name_plate,
+        style: m.style,
+        voice: m.voice.map(String::from),
+        renamed_voice: m.renamed_voice.map(String::from),
+    }
+}
 
 fn place(program: &Program, label: &str) -> Place {
     Place {

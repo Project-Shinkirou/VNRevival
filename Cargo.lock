@@ -914,6 +914,8 @@ name = "vnr-summer-radish"
 version = "1.2.1"
 dependencies = [
  "overflow-mainsystem",
+ "serde",
+ "serde_json",
  "vnr-core",
  "vnr-mainsystem",
 ]

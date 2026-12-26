@@ -23,7 +23,8 @@ pub struct Character {
     pub color: Color,
     /// Height of their text in pixels.
     pub size: i32,
-    pub voice: bool,
+    /// Whether their voice plays; `None` without the option.
+    pub voice: Option<bool>,
     /// Whether event pictures use the `_H` variant; `None` for a
     /// character without the option.
     pub hair: Option<bool>,
@@ -48,6 +49,11 @@ fn decode(text: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+/// A flag of a character: on or off, or without the option.
+fn switch(flag: i32) -> Option<bool> {
+    (flag & HAS_OPTION != 0).then_some(flag & 1 != 0)
+}
+
 fn color(text: &str) -> Option<Color> {
     let n = u32::from_str_radix(text, 16).ok()?;
     let [_, r, g, b] = n.to_be_bytes();
@@ -62,21 +68,29 @@ impl Config {
         let characters = (0..)
             .map_while(|i| {
                 let key = |what: &str| format!("CHR{i:03}{what}");
-                let option = |what: &str| {
-                    let flag = ini.int("Char", &key(what), 0);
-                    (flag & HAS_OPTION != 0).then_some(flag & 1 != 0)
-                };
                 Some(Character {
                     name: decode(ini.get("Char", &key("Name"))?),
                     color: (ini.get("Char", &key("FontColor")).and_then(color))
                         .unwrap_or(Color::WHITE),
                     size: ini.int("Char", &key("FontSize"), 28),
-                    voice: option("VoiceFlag").unwrap_or(true),
-                    hair: option("CgFlag"),
+                    voice: switch(ini.int("Char", &key("VoiceFlag"), 0)),
+                    hair: switch(ini.int("Char", &key("CgFlag"), 0)),
                 })
             })
             .collect();
         Self { names, characters }
+    }
+
+    /// Takes the switches of the original's own profile
+    /// (`SAVE\SMRADISH.INI` `[CharConfig]`), which override those of
+    /// `CONFIG.INI`.
+    pub fn take_profile(&mut self, ini: &Profile) {
+        for (i, c) in self.characters.iter_mut().enumerate() {
+            for (switch, what) in [(&mut c.voice, "VoiceFlag"), (&mut c.hair, "CgFlag")] {
+                let flag = ini.int("CharConfig", &format!("CHR{i:03}{what}"), 0);
+                *switch = switch.map(|own| self::switch(flag).unwrap_or(own));
+            }
+        }
     }
 
     /// The character whose colour set a message uses; its high bits are
@@ -118,14 +132,22 @@ mod tests {
         let [a, b] = &config.characters[..] else {
             panic!("{:?}", config.characters);
         };
-        assert_eq!((a.name.as_str(), a.voice, a.hair), ("名前", true, None));
+        assert_eq!((a.name.as_str(), a.voice, a.hair), ("名前", None, None));
         assert_eq!(a.color, Color::rgb(0xf0, 0xa0, 0x10));
         assert_eq!((a.size, b.size), (24, 28));
-        assert_eq!((b.name.as_str(), b.voice), ("夏日", false));
+        assert_eq!((b.name.as_str(), b.voice), ("夏日", Some(false)));
         let mut globals = Variables::new();
         config.set_globals(&mut globals);
         assert_eq!(globals["HAIR夏日"], Value::Int(0x1_0000));
         assert_eq!(globals["HAIR名前"], Value::Int(0));
+        let text = "[CharConfig]\nCHR000CgFlag=32769\nCHR001VoiceFlag=32769\n";
+        let data: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let mut taken = config.clone();
+        taken.take_profile(&Profile::parse(&data));
+        let [a, b] = &taken.characters[..] else {
+            panic!("{:?}", taken.characters);
+        };
+        assert_eq!((a.hair, b.voice, b.hair), (None, Some(true), Some(true)));
         // The effect of a sung line does not change its colours.
         assert_eq!(config.character(0x8001).unwrap().name, "夏日");
     }

@@ -509,20 +509,20 @@ fn auto_goes_on_and_skip_stops_at_new_text() {
     for _ in 0..120 {
         p.step(&[]);
     }
-    assert_eq!(p.game.history.len(), 1, "one line");
+    assert_eq!(p.game.history().len(), 1, "one line");
     p.step(&[InputEvent::KeyUp(Key::Control)]);
 
     p.game.set_auto(true);
     let mut with_voice = 0;
     for _ in 0..60 * 50 {
-        let before = p.game.history.len();
+        let before = p.game.history().len();
         let voice = p.mixer.is_playing(CHANNEL_VOICE);
         p.step(&[]);
-        if p.game.history.len() > before && voice {
+        if p.game.history().len() > before && voice {
             with_voice += 1;
         }
     }
-    let read = p.game.history.len();
+    let read = p.game.history().len();
     assert!(read > 15, "{read}");
     // A line may only take over from a voice that is already over.
     assert_eq!(with_voice, 0);
@@ -541,9 +541,9 @@ fn auto_goes_on_and_skip_stops_at_new_text() {
         line.as_ref().is_some_and(|l| !l.seen),
         "{:?} {line:?}, {read} read, {} now",
         p.game.mode,
-        p.game.history.len()
+        p.game.history().len()
     );
-    assert!((read - 1..=read + 1).contains(&p.game.history.len()));
+    assert!((read - 1..=read + 1).contains(&p.game.history().len()));
 }
 
 /// Each wipe takes its time, white and black cover the old screen at
@@ -631,6 +631,15 @@ fn choices_stand_around_the_middle() {
     let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
     game.draw(&mut canvas);
     shot(&canvas, "choices");
+
+    // One too long for the screen is written smaller.
+    let long = "A choice that goes on for longer than the screen is wide, in a translation";
+    game.mode = Mode::Choice {
+        items: vec![item(long, 0, false)],
+        hover: None,
+    };
+    game.draw(&mut canvas);
+    shot(&canvas, "choices-long");
 }
 
 /// The original scrolls a text of more than four lines; here it goes on
@@ -933,7 +942,7 @@ fn the_uniform_is_chosen_and_confirmed() {
     assert!(p.game.screen.is_none());
     assert_eq!(p.game.vm.local_int("制服番号"), lit + 2);
     assert_eq!(p.game.vm.local_int("EV制服"), lit + 24);
-    assert!(p.game.history.is_empty());
+    assert!(p.game.history().is_empty());
 }
 
 /// The lit pictures cover the areas of the click maps, the keys reach
@@ -1217,6 +1226,11 @@ fn skip_until(game: &mut Game, mut seed: u64, over: impl Fn(&Game) -> bool) -> u
                 let i = pick(&mut seed, items.len());
                 game.pick(i);
             }
+            Mode::Screen => take(game, 0),
+            Mode::Names => {
+                game.event = None;
+                game.dismissed();
+            }
             Mode::Message => messages += 1,
             _ => {}
         }
@@ -1246,7 +1260,7 @@ fn the_replay_mode_comes_back_after_a_scene() {
     let messages = skip_until(&mut p.game, 1, |g| g.mode == Mode::Extras);
     assert!(messages > 0);
     p.number = p.game.frame + 1;
-    assert!(p.game.history.is_empty() && p.game.message.is_none());
+    assert!(p.game.history().is_empty() && p.game.message.is_none());
     p.faded();
     assert_eq!(p.game.music.as_ref().unwrap().name, "01メインテーマ");
     assert_eq!(p.extras().lit(), Some(7));
@@ -1257,7 +1271,7 @@ fn the_replay_mode_comes_back_after_a_scene() {
     p.message();
     assert!(p.game.in_scene() && !p.game.history().is_empty());
     p.game.leave_scene();
-    assert!(!p.game.in_scene() && p.game.history.is_empty());
+    assert!(!p.game.in_scene() && p.game.history().is_empty());
     p.faded();
     assert_eq!(p.game.mode, Mode::Extras);
     assert_eq!(p.game.music.as_ref().unwrap().name, "01メインテーマ");
@@ -1386,4 +1400,286 @@ fn the_gallery_and_the_music_are_complete() {
     for i in 0..14 {
         assert!(game.track(i).is_some(), "{i}");
     }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("vnr-sr-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// What a loaded game must have as it was. A choice taken since is marked,
+/// and one loaded has no message behind.
+fn state(game: &Game) -> impl PartialEq + std::fmt::Debug + use<> {
+    let mut mode = game.mode.clone();
+    if let Mode::Choice { items, .. } = &mut mode {
+        items.iter_mut().for_each(|i| i.seen = false);
+    }
+    let message = (game.message.as_ref()).filter(|_| mode == Mode::Message);
+    (
+        mode.clone(),
+        message.map(|(m, _)| m.text.clone()),
+        game.vm.locals.clone(),
+        game.vm.history().to_vec(),
+        game.music.clone(),
+        game.shown.base.clone(),
+        game.history(),
+    )
+}
+
+fn load(game: &mut Game, save: &SaveData) {
+    game.load(save).unwrap();
+    game.run();
+}
+
+/// A save brings back the text, the scene, the music, the variables and
+/// the history, at messages and at choices. The names typed go with it.
+#[test]
+fn saves_and_loads() {
+    let Some(mut game) = open() else { return };
+    let mut other = open().unwrap();
+    game.start(Start::NewGame).unwrap();
+    assert!(!game.can_save());
+    let (mut n, mut saved) = (0, 0);
+    skip_through(&mut game, 11, |game| {
+        n += 1;
+        if n == 100 {
+            game.set_option("ChangeName01", "太郎").unwrap();
+        }
+        // The line on screen keeps the name it was shown with.
+        if n % 151 != 0 {
+            return;
+        }
+        saved += 1;
+        assert!(game.can_save());
+        let save = game.save().unwrap();
+        assert!(!save.chapter.is_empty() && !save.excerpt.is_empty());
+        // Through the text of the file, as the interface does.
+        let payload = serde_json::from_str(&save.payload.to_string()).unwrap();
+        load(&mut other, &SaveData { payload, ..save });
+        assert_eq!(state(&other), state(game), "message {n}");
+        assert!(other.can_save());
+        assert_eq!(n > 100, other.name(1) == "太郎");
+    });
+    assert!(saved > 5, "{saved}");
+
+    let bad = SaveData {
+        payload: serde_json::json!({ "version": 9, "steps": "" }),
+        chapter: String::new(),
+        excerpt: String::new(),
+    };
+    let before = other.vm.history().len();
+    assert!(other.load(&bad).is_err());
+    assert_eq!(other.vm.history().len(), before, "the game goes on");
+}
+
+/// The way back to the last choice, and on from a line of the history.
+#[test]
+fn the_player_goes_back() {
+    let Some(mut game) = open() else { return };
+    game.player.skip_unread = true;
+    game.start(Start::NewGame).unwrap();
+    let choosing = |g: &Game| matches!(g.mode, Mode::Choice { .. });
+    skip_until(&mut game, 3, choosing);
+    let mut choice = state(&game);
+    assert!(!game.can_choose_again(), "none was taken yet");
+    // Back from right after a choice, and from the next one.
+    for _ in 0..2 {
+        game.pick(0);
+        assert!(game.history().last().unwrap().text.starts_with('→'));
+        game.run();
+        skip_until(&mut game, 3, |g| choosing(g) || g.mode == Mode::Message);
+        assert!(game.can_choose_again());
+        game.choose_again().unwrap();
+        game.run();
+        assert_eq!(state(&game), choice);
+        game.pick(0);
+        game.run();
+        skip_until(&mut game, 3, choosing);
+        let next = state(&game);
+        game.choose_again().unwrap();
+        game.run();
+        assert_eq!(state(&game), choice);
+        game.pick(0);
+        game.run();
+        skip_until(&mut game, 3, choosing);
+        choice = next;
+        assert_eq!(state(&game), choice);
+    }
+    // From a line, and from the choice itself.
+    let history = game.history();
+    let line = history.iter().rposition(|h| h.voice.is_some()).unwrap();
+    let taken = history
+        .iter()
+        .rposition(|h| h.text.starts_with('→'))
+        .unwrap();
+    assert!(game.can_resume());
+    game.resume_from(line.max(taken)).unwrap();
+    game.run();
+    game.resume_from(line.min(taken)).unwrap();
+    game.run();
+    let left = game.history();
+    let at = line.min(taken);
+    if choosing(&game) {
+        assert_eq!(left[..], history[..at]);
+    } else {
+        assert_eq!(left[..], history[..=at]);
+    }
+}
+
+/// What was read, the names and the switches are there the next time; the
+/// first time they come from the original's `SAVE`, which is not touched.
+#[test]
+fn globals_and_options_are_kept() {
+    let Some(mut game) = open() else { return };
+    let dir = scratch("globals");
+    let original = vnr_core::resolve_ci(&game.root, "SAVE/GLOBAL.DAT");
+    let before = original.as_ref().map(|p| std::fs::read(p).unwrap());
+    game.set_saves_dir(Some(dir.clone()));
+    assert!(!game.store.has_saves());
+    if let Some(data) = &before {
+        let data = overflow_mainsystem::xml_save::GlobalData::parse(data).unwrap();
+        assert!(data.tables.iter().any(|t| !t.flags.is_empty()));
+        let read = |g: &Game| g.vm.globals.flags.values().map(|f| f.len()).sum::<usize>();
+        let all: usize = data.tables.iter().map(|t| t.flags.len()).sum();
+        assert_eq!(read(&game), all, "every flag is of this version");
+    }
+    game.set_option("ChangeName00", "山田").unwrap();
+    let hair = |g: &mut Game| {
+        let fields = g.options(Language::English);
+        let field = fields.iter().find(|f| f.id == "CHR003CgFlag").unwrap();
+        field.value.clone()
+    };
+    let turned = if hair(&mut game) == "1" { "0" } else { "1" };
+    game.set_option("CHR003CgFlag", turned).unwrap();
+    assert!(game.set_option("CHR003CgFlag", "2").is_err());
+    assert!(game.set_option("CHR000CgFlag", "1").is_err());
+    game.vm.globals.set("PRORO", 1);
+    let globals = game.vm.globals.clone();
+    assert_eq!(
+        globals.variables["HAIR神楽"] == Value::Int(0),
+        turned == "0"
+    );
+    drop(game);
+
+    let mut game = open().unwrap();
+    game.set_saves_dir(Some(dir.clone()));
+    assert_eq!(game.vm.globals, globals);
+    assert_eq!(hair(&mut game), turned);
+    assert_eq!(game.options(Language::English)[0].value, "山田");
+    // A character whose voice is off says nothing.
+    let mut line = Line {
+        seen: false,
+        text: String::new(),
+        name_plate: 12,
+        style: 3,
+        voice: Some("a".into()),
+        renamed_voice: None,
+    };
+    assert!(game.voice(&line).is_some());
+    game.set_option("CHR003VoiceFlag", "0").unwrap();
+    assert!(game.voice(&line).is_none());
+    line.style = 4;
+    assert!(game.voice(&line).is_some());
+    drop(game);
+    let after = original.as_ref().map(|p| std::fs::read(p).unwrap());
+    assert!(after == before, "the original's file changed");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A mod's texts and names are shown, in the history too, and saves go
+/// from one language to the other.
+#[test]
+fn plays_a_translation() {
+    use overflow_mainsystem::text::{analyze_xml, export_xml};
+    let Some(mut game) = open() else { return };
+    let mods = scratch("mods");
+    let text = mods.join("en/text");
+    std::fs::create_dir_all(&text).unwrap();
+    std::fs::write(
+        mods.join("en/mod.json"),
+        r#"{ "name": "English", "names": { "surname": "Hazama", "given": "Shun" } }"#,
+    )
+    .unwrap();
+    let mut translated = 0;
+    for (name, script) in scripts(&game.root) {
+        if analyze_xml(&script).is_empty() {
+            continue;
+        }
+        let mut catalog = export_xml(&name, &script, "en");
+        for m in &mut catalog.messages {
+            let names: String = (0..8)
+                .map(|n| format!("*{n}"))
+                .filter(|n| m.id.contains(n))
+                .collect();
+            m.string =
+                format!("Some words of a line long enough to be wrapped, {translated}{names}");
+            translated += 1;
+        }
+        let file = name.rsplit('/').next().unwrap().replace(".xml", "");
+        std::fs::write(text.join(format!("{file}.po")), catalog.write()).unwrap();
+    }
+    assert!(translated > 11_000);
+
+    let saves = scratch("mod-saves");
+    game.set_saves_dir(Some(saves.clone()));
+    game.set_mods_dir(Some(mods.clone()));
+    game.vm
+        .globals
+        .variables
+        .retain(|name, _| !name.starts_with("ChangeName"));
+    assert!(game.set_option("translation", "fr").is_err());
+    let started = std::time::Instant::now();
+    game.set_option("translation", "en").unwrap();
+    println!("translated in {:?}", started.elapsed());
+    assert_eq!(game.options(Language::English)[1].value, "Shun");
+    // The name shown for the game's own one keeps the voices that say it.
+    game.set_option("ChangeName01", "Shun").unwrap();
+    assert_eq!(names::typed(&game.vm.globals.variables, 1), Some("瞬"));
+
+    game.start(Start::NewGame).unwrap();
+    let mut p = Player::new(game);
+    p.begin();
+    p.dress(0);
+    let first = p.message();
+    assert!(first.starts_with("Some words"), "{first}");
+    p.shot("translated");
+    for _ in 0..30 {
+        p.click();
+        assert!(p.message().starts_with("Some words"));
+    }
+    let history = p.game.history();
+    assert_eq!(history[0].speaker.as_deref(), Some("Shun"));
+    assert!(!p.game.renamed(RENAMED));
+    let save = p.game.save().unwrap();
+
+    // The choice of the mod is kept; without it the same save is Japanese.
+    drop(p);
+    let mut game = open().unwrap();
+    game.set_saves_dir(Some(saves.clone()));
+    game.set_mods_dir(Some(mods.clone()));
+    load(&mut game, &save);
+    assert_eq!(game.history(), history);
+    game.set_option("translation", "").unwrap();
+    let japanese = game.history();
+    assert_eq!(japanese.len(), history.len());
+    assert_eq!(japanese[0].text, "えーっと……。");
+    assert_eq!(japanese[0].speaker.as_deref(), Some("瞬"));
+    load(&mut game, &save);
+    assert_eq!(game.history(), japanese);
+    // And a choice in the other language.
+    game.set_option("translation", "en").unwrap();
+    game.player.skip_unread = true;
+    skip_until(&mut game, 5, |g| matches!(g.mode, Mode::Choice { .. }));
+    let Mode::Choice { items, .. } = &game.mode else {
+        unreachable!()
+    };
+    assert!(items.iter().all(|i| i.text.starts_with("Some words")));
+    let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+    game.draw(&mut canvas);
+    shot(&canvas, "translated-choice");
+    drop(game);
+    let _ = std::fs::remove_dir_all(mods);
+    let _ = std::fs::remove_dir_all(saves);
 }

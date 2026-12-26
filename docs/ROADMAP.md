@@ -87,9 +87,9 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] CG, sound and replay modes, their menu and the three maps, plain and lit, compared with
   screenshots of the original
 - [x] The pause menu in place of the original's right-click menu, with the way back to the scene list
-- [ ] Back to the previous choice, and on from a line of the history (with the saves)
-- [ ] Saves, globals kept across playthroughs, import of the original's `SAVE` folder, settings
-- [ ] Translations
+- [x] Back to the previous choice, and on from a line of the history (with the saves)
+- [x] Saves, globals kept across playthroughs (the first time, the original's), settings
+- [x] Translations
 - [ ] Every ending reached headless; interface tour
 - [ ] Manual, developer notes and the supported games table
 

@@ -148,7 +148,8 @@ voice to end. A choice always waits for you.
 
 The **pause menu** has: back to the game, save, load, history, auto mode,
 settings, extras (over the game's own title only), main menu, change
-game and quit. Escape or a right click closes any screen.
+game and quit. In サマー・ラディッシュ・バケーション！！ it also has the
+previous choice, which takes you back to the last choice you made. Escape or a right click closes any screen.
 
 In **果てしなく青い** the row of buttons under the message window works
 as in the original: save, load, quick save, quick load, system (the
@@ -418,7 +419,8 @@ Mail side story, as for Pure Mail above.
 Each game has **10 slots**. You can save whenever the game is waiting
 for you: a message, a choice, a chat line or an open mail. Each slot
 shows when it was saved, the chapter and the text on screen. Saving over
-a slot replaces it.
+a slot replaces it. In games with a quick save button, the quick save is
+at the top of the list when loading.
 
 Saves made with the original program cannot be loaded, and VNRevival's
 saves cannot be used by the original.
@@ -439,7 +441,9 @@ kept beside them.
 The history lists the messages and chat lines of the current session,
 with who said them. Scroll with the wheel, the arrow keys or Page Up and
 Page Down; scrolling down past the end closes it. Lines with a voice
-have a small mark: click them to hear the voice again.
+have a small mark: click them to hear the voice again. In サマー・
+ラディッシュ・バケーション！！ the line under the mouse has a button to go on
+from there: the game goes back to that line.
 
 Pure Mail shows its own history, as the original does: the scene
 darkened, the current message in the middle and the others around it

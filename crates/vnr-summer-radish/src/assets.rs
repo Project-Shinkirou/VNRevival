@@ -4,11 +4,12 @@
 //!
 //! A member is named by pack and path, `GRAPHIC/ADDCHAR/ST_YHK2a.CHR`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use overflow_mainsystem::Cmap;
-use overflow_mainsystem::ini::{Profile, read_profile};
+use overflow_mainsystem::ini::Profile;
+pub use overflow_mainsystem::ini::read_profile;
 use overflow_mainsystem::xml_script::picture_suffix;
 use vnr_core::ogg::Ogg;
 use vnr_core::{Clip, Sprite, find_ci};
@@ -137,9 +138,13 @@ impl Assets {
     }
 }
 
+/// The pack with the scripts of the game in `root`.
+pub fn script_pack(root: &Path) -> Result<PathBuf, String> {
+    let dir = pack_dir(root).ok_or("the pack folder is missing")?;
+    Ok(find_ci(&dir, "SCRIPT.cmp").ok_or("SCRIPT.cmp is missing")?)
+}
+
 /// The scripts of the game in `root`.
 pub fn library(root: &Path) -> Result<Library, String> {
-    let dir = pack_dir(root).ok_or("the pack folder is missing")?;
-    let path = find_ci(&dir, "SCRIPT.cmp").ok_or("SCRIPT.cmp is missing")?;
-    Library::open(&path)
+    Library::open(&script_pack(root)?)
 }

@@ -76,6 +76,12 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
         "回想メニューに戻る",
     ),
     (
+        "pause.choice",
+        "Previous choice",
+        "Elección anterior",
+        "一つ前の選択肢に戻る",
+    ),
+    (
         "pause.library",
         "Change game",
         "Cambiar juego",
@@ -91,6 +97,7 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
         "Las partidas están desactivadas",
         "セーブできません",
     ),
+    ("slots.quick", "Quick save", "Rápida", "クイック"),
     ("slots.saved", "Saved", "Guardada", "セーブしました"),
     ("history.title", "History", "Historial", "履歴"),
     (
@@ -104,6 +111,12 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
         "Click a line with a voice to hear it again",
         "Haz clic en una línea con voz para oírla de nuevo",
         "ボイスのある行をクリックすると再生します",
+    ),
+    (
+        "history.resume",
+        "Go on from here",
+        "Seguir desde aquí",
+        "ここから再開",
     ),
     ("settings.title", "Settings", "Ajustes", "設定"),
     ("settings.tab.system", "System", "Sistema", "システム"),

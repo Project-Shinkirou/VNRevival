@@ -13,8 +13,10 @@ pub mod config;
 pub mod extras;
 pub mod game;
 pub mod names;
+pub mod options;
 pub mod screens;
 pub mod stage;
+pub mod store;
 pub mod title;
 pub mod vm;
 pub mod window;
@@ -77,9 +79,12 @@ impl Backend for SummerRadish {
     fn open(
         &self,
         game: &GameInfo,
-        _options: &LaunchOptions,
+        options: &LaunchOptions,
     ) -> Result<Box<dyn Session>, BackendError> {
-        Ok(Box::new(game::Game::new(&game.root, game.title.clone())?))
+        let mut running = game::Game::new(&game.root, game.title.clone())?;
+        running.set_saves_dir(options.saves.clone().or_else(|| vnr_core::save_dir(game)));
+        running.set_mods_dir(options.mods.clone().or_else(|| vnr_core::mods_dir(game)));
+        Ok(Box::new(running))
     }
 }
 

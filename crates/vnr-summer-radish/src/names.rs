@@ -50,15 +50,22 @@ pub fn typed(globals: &Variables, i: usize) -> Option<&str> {
     }
 }
 
-/// The fields of the interface; `own` are the game's names.
-pub fn fields(globals: &Variables, own: &[String; NAMES], language: Language) -> Vec<GameOption> {
+/// Most characters name `i` can have: the default one may be longer in a
+/// translation.
+fn limit(own: &str) -> usize {
+    own.chars().count().max(MAX_CHARS)
+}
+
+/// The fields of the interface: the names as they are `now`, and the
+/// game's `own`.
+pub fn fields(now: &[String; NAMES], own: &[String; NAMES], language: Language) -> Vec<GameOption> {
     (0..NAMES)
         .map(|i| GameOption {
             id: variable(i),
             label: word(LABELS[i], language),
-            value: typed(globals, i).unwrap_or(&own[i]).to_string(),
+            value: now[i].clone(),
             default: own[i].clone(),
-            max_chars: MAX_CHARS,
+            max_chars: limit(&own[i]),
             // The readings pick the voices.
             hint: (i >= 2).then(|| word(HINT, language)),
             choices: Vec::new(),
@@ -66,22 +73,26 @@ pub fn fields(globals: &Variables, own: &[String; NAMES], language: Language) ->
         .collect()
 }
 
-/// Keeps a name; an error says why it cannot be.
-pub fn set(globals: &mut Variables, id: &str, value: &str) -> Result<(), String> {
-    if !(0..NAMES).any(|i| variable(i) == id) {
-        return Err(format!("unknown option {id}"));
-    }
+/// The number of the name an option is.
+pub fn index(id: &str) -> Option<usize> {
+    (0..NAMES).find(|&i| variable(i) == id)
+}
+
+/// Keeps name `i`, whose default is `own`, and gives it as it is kept; an
+/// error says why it cannot be.
+pub fn set(globals: &mut Variables, i: usize, own: &str, value: &str) -> Result<String, String> {
     if value.is_empty() {
         return Err("it cannot be empty".into());
     }
-    if value.chars().count() > MAX_CHARS {
-        return Err(format!("at most {MAX_CHARS} characters"));
+    let limit = limit(own);
+    if value.chars().count() > limit {
+        return Err(format!("at most {limit} characters"));
     }
     // `NameEntry_MaskPrivateUse` (`0x10001080`): those stand for the
     // names in the texts.
     let name = value.replace(|c| ('\u{e000}'..='\u{f8ff}').contains(&c), "?");
-    globals.insert(id.to_string(), Value::Str(name));
-    Ok(())
+    globals.insert(variable(i), Value::Str(name.clone()));
+    Ok(name)
 }
 
 #[cfg(test)]
@@ -92,17 +103,21 @@ mod tests {
     fn typed_names_are_checked_and_kept() {
         let own = ["間", "瞬", "はざま", "しゅん"].map(String::from);
         let mut globals = Variables::new();
-        let values = |globals: &Variables| {
-            (fields(globals, &own, Language::English).into_iter())
-                .map(|f| f.value)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(values(&globals), own);
-        set(&mut globals, "ChangeName01", "太郎\u{f8f0}").unwrap();
-        assert_eq!(values(&globals), ["間", "太郎?", "はざま", "しゅん"]);
-        assert!(set(&mut globals, "ChangeName01", "").is_err());
-        assert!(set(&mut globals, "ChangeName01", "あいうえおかき").is_err());
-        assert!(set(&mut globals, "ChangeName04", "あ").is_err());
+        let kept = set(&mut globals, 1, "瞬", "太郎\u{f8f0}").unwrap();
+        assert_eq!(kept, "太郎?");
+        assert!(set(&mut globals, 1, "瞬", "").is_err());
+        assert!(set(&mut globals, 1, "瞬", "あいうえおかき").is_err());
+        let mut now = own.clone();
+        now[1] = kept;
+        let fields = fields(&now, &own, Language::English);
+        assert_eq!(
+            (fields[1].value.as_str(), fields[1].default.as_str()),
+            ("太郎?", "瞬")
+        );
+        assert_eq!(index(&fields[3].id), Some(3));
+        assert_eq!(index("ChangeName04"), None);
+        // A longer default can be typed again.
+        assert!(set(&mut globals.clone(), 0, "Shirakawa", "Shirakawa").is_ok());
         assert_eq!(typed(&globals, 1), Some("太郎?"));
         assert_eq!(typed(&globals, 0), None);
     }

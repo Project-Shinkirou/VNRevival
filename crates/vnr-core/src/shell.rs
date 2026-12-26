@@ -345,6 +345,10 @@ enum Action {
     ToMenu,
     /// Leave a scene for the game's own scene list.
     LeaveScene,
+    /// Go back to the last choice of the game.
+    ChooseAgain,
+    /// Go on from an entry of the history.
+    ResumeFrom(usize),
     /// Replace the top screen.
     Replace(Screen),
     /// Leave the game for the library.
@@ -873,12 +877,13 @@ impl Shell {
     }
 
     fn slots_screen(&self, saving: bool, requested: bool) -> Screen {
+        let mut list = (self.slots.as_ref()).map_or_else(|| vec![None; SLOTS], Slots::summaries);
+        // The quick save is there to load, once there is one.
+        let quick = (self.slots.as_ref()).and_then(|slots| slots.summary(QUICK));
+        list.extend(quick.filter(|_| !saving).map(Some));
         Screen::Slots {
             saving,
-            list: self
-                .slots
-                .as_ref()
-                .map_or_else(|| vec![None; SLOTS], Slots::summaries),
+            list,
             focus: None,
             error: self
                 .slots
@@ -1152,6 +1157,14 @@ impl Shell {
                 self.set_auto(false);
                 self.session.leave_scene();
             }
+            Action::ChooseAgain => {
+                let result = self.session.choose_again();
+                self.went_back(result);
+            }
+            Action::ResumeFrom(entry) => {
+                let result = self.session.resume_from(entry);
+                self.went_back(result);
+            }
             Action::Replace(screen) => {
                 self.screens.pop();
                 self.screens.push(screen);
@@ -1165,6 +1178,17 @@ impl Shell {
                 }
             }
             Action::Quit => self.quit = true,
+        }
+    }
+
+    /// The game went back to an earlier point: it goes on from there.
+    fn went_back(&mut self, result: Result<(), String>) {
+        match result {
+            Ok(()) => {
+                self.screens.clear();
+                self.set_auto(false);
+            }
+            Err(e) => eprintln!("could not go back: {e}"),
         }
     }
 
@@ -1253,6 +1277,7 @@ impl Shell {
                                 Action::Replace(self.extras_screen(false, extras::GALLERY))
                             }
                             "pause.scenes" => Action::LeaveScene,
+                            "pause.choice" => Action::ChooseAgain,
                             "pause.library" => Action::ChangeGame,
                             "pause.auto" => {
                                 self.set_auto(!self.auto);
@@ -1270,7 +1295,7 @@ impl Shell {
                 focus,
                 ..
             } => {
-                let rects: Vec<Rect> = (0..SLOTS).map(slot_rect).collect();
+                let rects: Vec<Rect> = (0..list.len()).map(slot_rect).collect();
                 for event in input {
                     if back(event) {
                         actions.push(Action::Close);
@@ -1316,6 +1341,14 @@ impl Shell {
                             x,
                             y,
                         } => {
+                            let resume = (self.session.can_resume())
+                                .then(|| resume_button(rows, *scroll, row_h, (x, y)))
+                                .flatten()
+                                .filter(|(_, r)| r.contains((x, y)));
+                            if let Some((entry, _)) = resume {
+                                actions.push(Action::ResumeFrom(entry));
+                                break;
+                            }
                             let hit = history_layout(rows, *scroll, row_h)
                                 .find(|(_, top, row)| {
                                     (top..&(top + row_h)).contains(&&y)
@@ -1421,11 +1454,13 @@ impl Shell {
         }
     }
 
-    /// Item `i` of the pause menu. A scene of the game's own replay mode
-    /// has the way back to its list in place of the extras.
+    /// Item `i` of the pause menu. The extras are for the title: a scene of
+    /// the game's own replay mode has the way back to its list in their
+    /// place, and a game that can go back, the way to the last choice.
     fn pause_key(&self, i: usize) -> &'static str {
         match PAUSE_ITEMS[i] {
             "pause.extras" if self.session.in_scene() => "pause.scenes",
+            "pause.extras" if !self.replaying && self.session.can_choose_again() => "pause.choice",
             key => key,
         }
     }
@@ -1434,7 +1469,7 @@ impl Shell {
         match self.pause_key(i) {
             "pause.save" => self.can_save(),
             "pause.load" => self.slots.is_some(),
-            "pause.history" => self.session.can_save() || self.session.in_scene(),
+            "pause.history" => self.session.can_save() || self.session.in_scene() || self.replaying,
             "pause.extras" => self.extras && !self.replaying && self.session.at_title(),
             "pause.library" => self.launcher.is_some(),
             _ => true,
@@ -1605,8 +1640,28 @@ impl Shell {
                     .to_string();
                 ui::heading(canvas, &mut self.font, panel, &title);
                 let empty = self.strings.get("slots.empty").to_string();
+                let quick = self.strings.get("slots.quick").to_string();
                 for (i, slot) in list.iter().enumerate() {
                     let r = slot_rect(i);
+                    if i == QUICK {
+                        // In the heading's row, on one line.
+                        ui::item(canvas, r, State::of(*focus == Some(i), true));
+                        let saved = slot.as_ref().map_or_else(String::new, |s| {
+                            format!("{quick}   {}   {}", s.saved_at, s.chapter)
+                        });
+                        let f = &mut self.font;
+                        let text = ui::fit(f, &saved, ui::SMALL_SIZE, r.w as f32 - 36.0);
+                        ui::label(
+                            canvas,
+                            f,
+                            r.x + 18,
+                            r.y + 11,
+                            &text,
+                            ui::SMALL_SIZE,
+                            theme::TEXT,
+                        );
+                        continue;
+                    }
                     let usable = *saving || slot.is_some();
                     let focused = *focus == Some(i);
                     if slot.is_some() || (focused && usable) {
@@ -1692,6 +1747,15 @@ impl Shell {
                         canvas.fill_rect(HISTORY_PANEL.x + 40, mark, 8, 8, theme::ACCENT);
                     }
                     ui::label(canvas, self.text_font(), x, top, &row.text, size, color);
+                }
+                let resume = (self.session.can_resume())
+                    .then(|| resume_button(rows, *scroll, row_h, mouse))
+                    .flatten();
+                if let Some((_, r)) = resume {
+                    ui::item(canvas, r, State::of(r.contains(mouse), true));
+                    let text = self.strings.get("history.resume").to_string();
+                    let f = &mut self.font;
+                    ui::label_centered(canvas, f, r, &text, ui::SMALL_SIZE, theme::TEXT);
                 }
                 let hint = self.strings.get("history.hint").to_string();
                 ui::label(
@@ -1943,7 +2007,11 @@ fn pause_item(key: &str) -> Rect {
     pause_rects()[i]
 }
 
+/// The place of a slot in the list; the quick one is beside the heading.
 fn slot_rect(i: usize) -> Rect {
+    if i == QUICK {
+        return Rect::new(650, 44, 540, 42);
+    }
     let col = (i / 5) as i32;
     let row = (i % 5) as i32;
     Rect::new(90 + col * 560, 110 + row * 112, 540, 100)
@@ -1987,6 +2055,25 @@ fn history_layout(
             (i, top, row)
         })
         .take_while(move |(_, top, _)| top + height <= HISTORY_BOTTOM)
+}
+
+/// The entry under the mouse and its button to go on from there, at the
+/// right end of the entry's first row in sight.
+fn resume_button(
+    rows: &[HistoryRow],
+    scroll: usize,
+    row_height: i32,
+    mouse: (i32, i32),
+) -> Option<(usize, Rect)> {
+    let under = history_layout(rows, scroll, row_height).find(|(_, top, _)| {
+        (*top..top + row_height).contains(&mouse.1) && HISTORY_PANEL.contains(mouse)
+    });
+    let entry = under?.2.entry;
+    let (_, top, _) =
+        history_layout(rows, scroll, row_height).find(|(_, _, row)| row.entry == entry)?;
+    let width = 200;
+    let x = HISTORY_PANEL.right() - width - 24;
+    Some((entry, Rect::new(x, top, width as u32, row_height as u32)))
 }
 
 /// The scroll position that shows the last rows.
@@ -2112,6 +2199,9 @@ mod tests {
         in_scene: bool,
         /// Escape presses received.
         escapes: usize,
+        /// The game can go back; what it was asked.
+        goes_back: bool,
+        went_back: Vec<Option<usize>>,
     }
 
     /// A game that records what it is told.
@@ -2196,6 +2286,24 @@ mod tests {
                 text: "line".into(),
                 voice: None,
             }]
+        }
+
+        fn can_resume(&self) -> bool {
+            self.0.borrow().goes_back
+        }
+
+        fn resume_from(&mut self, index: usize) -> Result<(), String> {
+            self.0.borrow_mut().went_back.push(Some(index));
+            Ok(())
+        }
+
+        fn can_choose_again(&self) -> bool {
+            self.0.borrow().goes_back
+        }
+
+        fn choose_again(&mut self) -> Result<(), String> {
+            self.0.borrow_mut().went_back.push(None);
+            Ok(())
         }
 
         fn open_history(&mut self) -> bool {
@@ -2808,6 +2916,79 @@ mod tests {
         assert!(shell.in_game(), "the game goes on");
     }
 
+    /// A game that can go back does so from the pause menu, to its last
+    /// choice, and from a line of the history.
+    #[test]
+    fn a_game_goes_back_to_a_choice_or_a_line() {
+        let Some(font) = font() else { return };
+        let log = Rc::new(RefCell::new(Log::default()));
+        let mut shell = Shell::new(
+            Box::new(Counter(log.clone())),
+            font,
+            ShellOptions::default(),
+        );
+        let mut settings = shell.settings().clone();
+        settings.start = StartScreen::Original;
+        shell.set_settings(settings);
+        let mut canvas = Canvas::new(ui::WIDTH, ui::HEIGHT);
+        let mixer = Mixer::new(2);
+        let mut go = |shell: &mut Shell, event| step(shell, &mixer, &mut canvas, &[event]);
+        go(&mut shell, InputEvent::MouseMove { x: 0, y: 0 });
+        log.borrow_mut().goes_back = true;
+        let item = pause_item("pause.extras");
+        go(&mut shell, InputEvent::KeyDown(Key::Escape));
+        go(&mut shell, click(item.x + 5, item.y + 5));
+        assert_eq!(log.borrow().went_back, [None]);
+        assert!(shell.in_game(), "the game goes on");
+
+        go(&mut shell, InputEvent::Wheel(1));
+        let Some(Screen::History { rows, row, .. }) = shell.screens.last() else {
+            panic!("no history");
+        };
+        let (_, top, _) = history_layout(rows, 0, *row).next().unwrap();
+        let at = (HISTORY_PANEL.right() - 100, top + 5);
+        assert_eq!(resume_button(rows, 0, *row, at).unwrap().0, 0);
+        go(&mut shell, click(at.0, at.1));
+        assert_eq!(log.borrow().went_back, [None, Some(0)]);
+        assert!(shell.in_game(), "the history closed");
+    }
+
+    /// The quick save is in the list to load and not in the one to save.
+    #[test]
+    fn the_quick_save_can_be_loaded_from_the_list() {
+        let Some(font) = font() else { return };
+        let dir = scratch("quick");
+        let log = Rc::new(RefCell::new(Log::default()));
+        let options = ShellOptions {
+            saves: Some(dir.clone()),
+            ..ShellOptions::default()
+        };
+        let mut shell = Shell::new(Box::new(Counter(log.clone())), font, options);
+        let count = |screen| match screen {
+            Screen::Slots { list, .. } => list.len(),
+            _ => 0,
+        };
+        assert_eq!(count(shell.slots_screen(false, false)), SLOTS);
+        let data = Counter::default().save().unwrap();
+        Slots::new(dir.clone()).write(QUICK, &data).unwrap();
+        assert_eq!(count(shell.slots_screen(true, false)), SLOTS);
+        assert_eq!(count(shell.slots_screen(false, false)), SLOTS + 1);
+        let mut canvas = Canvas::new(ui::WIDTH, ui::HEIGHT);
+        step(&mut shell, &Mixer::new(2), &mut canvas, &[]);
+        let list = shell.slots_screen(false, false);
+        shell.screens.push(list);
+        let r = slot_rect(QUICK);
+        step(
+            &mut shell,
+            &Mixer::new(2),
+            &mut canvas,
+            &[click(r.x + 5, r.y + 5)],
+        );
+        assert_eq!(log.borrow().loaded.as_ref(), Some(&data));
+        assert!(shell.in_game());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// "Unlock all" belongs to each game: it is kept in the game's save
     /// folder, not in the shared settings, and offered only while a game
     /// is open.
@@ -3387,7 +3568,8 @@ mod tests {
             saves: Some(dir.join("saves")),
             font_file: None,
         };
-        let mut shell = Shell::new(Box::new(Counter::default()), font, options);
+        let game = Counter::default();
+        let mut shell = Shell::new(Box::new(game.clone()), font, options);
         shoot(&mut shell, "03-menu", &[hover(menu_rects()[1])]);
         let settings = menu_rects()[3];
         shoot(
@@ -3444,6 +3626,21 @@ mod tests {
         shoot(&mut shell, "16-game", &escape);
         pause(&mut shell, 4);
         shoot(&mut shell, "17-auto", &[]);
+        // A game that goes back, with a quick save.
+        game.0.borrow_mut().goes_back = true;
+        Slots::new(dir.join("saves"))
+            .write(QUICK, &game.save().unwrap())
+            .unwrap();
+        shoot(&mut shell, "19-pause", &escape);
+        shoot(&mut shell, "19-game", &escape);
+        pause(&mut shell, 2);
+        shoot(&mut shell, "19-load", &[hover(slot_rect(0))]);
+        shoot(&mut shell, "19-load-quick", &[hover(slot_rect(QUICK))]);
+        shoot(&mut shell, "19-pause-again", &escape);
+        shoot(&mut shell, "19-game-again", &escape);
+        pause(&mut shell, 3);
+        let (x, y) = (HISTORY_PANEL.right() - 60, HISTORY_TOP + 40);
+        shoot(&mut shell, "19-history", &[InputEvent::MouseMove { x, y }]);
 
         // An empty library.
         let Some(font) = self::font() else { return };
