@@ -628,6 +628,8 @@ known differences are deliberate or not yet settled:
 - 春瑠's first recollection is listed twice in the original's table (the
   same scene, with two thumbnails); VNRevival lists it once. 冬乃's
   fourth has no thumbnail, as in the original: her sheet holds three.
+  The interface's list starts with the opening movie (under the title's
+  cover), which the original's recollections do not have.
 
 The behaviour comes from reading the program, not from traces of the
 original running; a difference found by playing both side by side is
@@ -672,7 +674,7 @@ the message windows of all ten styles with their pictures, buttons,
 paging and click-wait marks; the choice windows of both looks with the
 records of what was picked; the transitions the scripts and the program
 use (cut, fade, Pure Mail's pattern and morning wipes, the quiz's mosaic
-cross-fade, the `OVERFLOW.ALPM` blend); the opening movie
+cross-fade, the `OVERFLOW.ALPM` blend); the movie of the start menu
 (Indeo 5); the staff roll. The game's own screens are drawn from its
 pictures as the program builds them (`screens/`): the greeting and the
 start menu with its previews, the side story's title, the staff room,
@@ -741,6 +743,10 @@ The known differences are deliberate or not yet settled:
 - 114 voice names in the scripts are not in `VOICE.DAT`; the original
   plays nothing for them, and so does VNRevival. The Indeo 3 copy of the
   movie is not read: `sys 35` plays the Indeo 5 file.
+- The game has no opening movie, so the scene list does not start with
+  one as in the other games. Its only movie (`kn01`, played from the
+  start menu) is a teaser for Overflow's next game, KIDNAP, which was
+  never released; it is left to the start menu.
 - The quiz's bubble (`QFUK`) is tinted by the message window's colour
   as it loads (`0x420af0`), so it is blue by default; the question's
   number is drawn on the question's first row, since `0x436850` takes

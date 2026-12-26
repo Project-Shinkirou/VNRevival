@@ -89,6 +89,11 @@ const CHOICE_STEP: i32 = 0x40;
 const CHOICE_TEXT: Color = Color::rgb(0xc0, 0xc0, 0xc0);
 const CHOICE_LIT: Color = Color::rgb(0xb0, 0xff, 0xff);
 const TRANSLATION_OPTION: &str = "translation";
+/// The opening movie, in the game's folder.
+const OPENING_MOVIE: &str = "OPEN.avi";
+/// The id of the opening movie in the interface's scene list, which has it
+/// first, as for the other games; the original's recollections do not.
+pub const MOVIE_SCENE: &str = "OPENING";
 
 /// One option of a `Setsel`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -272,6 +277,9 @@ pub struct Engine {
     /// The manga symbols' slots.
     manpu: Vec<Option<Anim>>,
     movie: Option<Movie>,
+    /// The movie was picked in the interface's scene list: its end goes
+    /// back there.
+    movie_scene: bool,
     /// The original's backlog, while it is open, and its pictures.
     backlog: Option<backlog::View>,
     backlog_art: Option<backlog::Art>,
@@ -1197,6 +1205,7 @@ impl Game {
             music: None,
             manpu: vec![None; manpu::SLOTS],
             movie: None,
+            movie_scene: false,
             backlog: None,
             backlog_art: None,
             overlay: false,
@@ -1356,6 +1365,7 @@ impl Game {
         e.character = 0;
         e.manpu.iter_mut().for_each(|a| *a = None);
         e.movie = None;
+        e.movie_scene = false;
         e.backlog = None;
     }
 
@@ -1750,7 +1760,12 @@ impl Game {
                 if !going || click || e.skipping {
                     e.stop(CHANNEL_MOVIE);
                     e.movie = None;
-                    self.resume();
+                    if std::mem::take(&mut e.movie_scene) {
+                        e.mode = Mode::Paused;
+                        e.event = Some(SessionEvent::ToMenu);
+                    } else {
+                        self.resume();
+                    }
                 }
             }
             Mode::Manpu { slot, change } => {
@@ -2176,6 +2191,16 @@ impl Session for Game {
                 self.engine.logo();
                 Ok(())
             }
+            Start::Scene(id) if id == MOVIE_SCENE => {
+                self.engine.original_title = false;
+                self.engine.replaying = false;
+                self.reset();
+                Movie::open(&self.engine.root, OPENING_MOVIE)?;
+                // It starts on the first frame, which brings the mixer.
+                self.engine.mode = Mode::Paused;
+                self.engine.movie_scene = true;
+                Ok(())
+            }
             Start::Scene(id) => {
                 let scene = (SCENES.iter())
                     .find(|s| s.script == id)
@@ -2204,6 +2229,11 @@ impl Session for Game {
             if let Some(name) = self.engine.music.clone() {
                 self.engine.play_music(&name, 0);
             }
+        }
+        let e = &mut self.engine;
+        if e.movie_scene && e.movie.is_none() && !matches!(e.movie(OPENING_MOVIE), Flow::Wait) {
+            e.movie_scene = false;
+            e.event = Some(SessionEvent::ToMenu);
         }
         if self.engine.backlog.is_some() {
             // The game waits while the backlog is open.
@@ -2383,26 +2413,35 @@ impl Session for Game {
     }
 
     fn scenes(&mut self) -> Vec<ReplayScene> {
+        let movie = ReplayScene {
+            id: MOVIE_SCENE.into(),
+            title: String::new(),
+            group: "オープニング".into(),
+            unlocked: true,
+        };
         let e = &self.engine;
         let mut count = [0; gallery::SCENE_HEROINES.len()];
-        SCENES
-            .iter()
-            .map(|s| {
-                count[s.heroine] += 1;
-                let f = PICTURE_FLAGS + s.flag;
-                ReplayScene {
-                    id: s.script.to_string(),
-                    title: format!("{:02}", count[s.heroine]),
-                    group: gallery::SCENE_HEROINES[s.heroine].to_string(),
-                    unlocked: e.store.system.flag(f) || e.flags.flag(f),
-                }
-            })
-            .collect()
+        let scenes = SCENES.iter().map(|s| {
+            count[s.heroine] += 1;
+            let f = PICTURE_FLAGS + s.flag;
+            ReplayScene {
+                id: s.script.to_string(),
+                title: format!("{:02}", count[s.heroine]),
+                group: gallery::SCENE_HEROINES[s.heroine].to_string(),
+                unlocked: e.store.system.flag(f) || e.flags.flag(f),
+            }
+        });
+        std::iter::once(movie).chain(scenes).collect()
     }
 
-    /// The scene's 160 × 120 slot of its heroine's `LBSAMnn.TEXB`. 冬乃's
-    /// fourth scene has none: her sheet holds three, as in the original.
+    /// The title's cover for the movie; the scene's 160 × 120 slot of its
+    /// heroine's `LBSAMnn.TEXB`. 冬乃's fourth scene has none: her sheet
+    /// holds three, as in the original.
     fn scene_thumbnail(&mut self, index: usize) -> Option<Arc<Sprite>> {
+        let Some(index) = index.checked_sub(1) else {
+            let cover = self.engine.assets.picture(title::COVER)?;
+            return Some(cover.sprite);
+        };
         let s = SCENES.get(index)?;
         let sheet = (self.engine.assets)
             .picture(&format!("SYSDAT/LBSAM{:02}.TEXB", s.heroine))?
@@ -2801,6 +2840,46 @@ mod tests {
         assert!(!game.hides_pointer(), "the pointer is back");
     }
 
+    /// The interface's scene list has the opening movie first, under the
+    /// title's cover; its end goes back to the list.
+    #[test]
+    fn the_opening_movie_is_a_scene() {
+        let Some(dir) = game_dir() else { return };
+        let mut game = Game::new(&dir, String::new()).unwrap();
+        let mixer = Mixer::new(16);
+        let scenes = game.scenes();
+        assert_eq!(scenes.len(), SCENES.len() + 1);
+        assert_eq!(scenes[0].id, MOVIE_SCENE);
+        assert!(scenes[0].unlocked && scenes[0].title.is_empty());
+        let cover = game.scene_thumbnail(0).unwrap();
+        assert_eq!((cover.width, cover.height), (stage::WIDTH, stage::HEIGHT));
+
+        // The interface starts it before the session has a mixer.
+        game.start(Start::Scene(MOVIE_SCENE.into())).unwrap();
+        let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        let click = [InputEvent::MouseDown {
+            button: MouseButton::Left,
+            x: 400,
+            y: 300,
+        }];
+        let mut events = Vec::new();
+        for (number, input) in [(1, &[][..]), (2, &click[..]), (3, &[][..])] {
+            events.push(game.update(&mut Frame {
+                number,
+                input,
+                canvas: &mut canvas,
+                mixer: &mixer,
+            }));
+            if number == 1 {
+                assert_eq!(game.engine.mode, Mode::Movie);
+                assert!(mixer.is_playing(CHANNEL_MOVIE) && game.hides_pointer());
+            }
+        }
+        assert!(events.contains(&SessionEvent::ToMenu), "{events:?}");
+        assert!(game.engine.movie.is_none() && !mixer.is_playing(CHANNEL_MOVIE));
+        assert_eq!(game.engine.mode, Mode::Paused);
+    }
+
     /// The mouths step through the pattern every 125 ms while the voice
     /// is loud, and close while it is quiet.
     #[test]
@@ -3007,7 +3086,7 @@ mod tests {
             );
         }
         for (i, s) in SCENES.iter().enumerate() {
-            let thumb = game.scene_thumbnail(i);
+            let thumb = game.scene_thumbnail(i + 1);
             assert!(
                 thumb.is_some() || s.script == "fuyuno_801fu_01",
                 "{}",

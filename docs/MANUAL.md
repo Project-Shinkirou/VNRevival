@@ -593,7 +593,8 @@ fill in as you play in VNRevival. Large
 PonPon's own copy of that folder already has everything unlocked, so its
 extras are all open from the start. For 妹でいこう！ VNRevival reads
 `SAVE\SYSTEM.BIN` and the `SAVE\*.BIT` files (what you have read); its
-gallery, music room and scene list are the original's own, by heroine.
+gallery, music room and scene list are the original's own, by heroine,
+and the opening movie comes first in the scene list, open from the start.
 The music room fills in as you hear the tracks in VNRevival, or all at
 once when you have finished the game, as in the original. Some routes
 only open after others: ユマ's, for instance, once 麻由夏's, 秋帆's,
