@@ -818,9 +818,10 @@ mod tests {
     }
 
     /// Goes through the interface with 妹でいこう！: a new game, the game's
-    /// own backlog and options, its own title with おたのしみ, and the
-    /// extras, with a replay (needs `MAINSYSTEM_GAME_DIR`;
-    /// screenshots go to `$VNR_SHOT_DIR` as `mainsystem-*.png`).
+    /// own backlog and options, its own title with おたのしみ and its CG
+    /// mode, and VNRevival's extras, with a replay (needs
+    /// `MAINSYSTEM_GAME_DIR`; screenshots go to `$VNR_SHOT_DIR` as
+    /// `mainsystem-*.png`).
     #[test]
     fn mainsystem_interface_tour() {
         let Some(dir) = std::env::var_os("MAINSYSTEM_GAME_DIR") else {
@@ -919,6 +920,14 @@ mod tests {
         let canvas = vnr_core::run_headless(&mut shell, &mixer, 60, &[(0, click(640, 574))]);
         shoot(&canvas, "title-extras");
         vnr_core::run_headless(&mut shell, &mixer, 60, &[(0, click(640, 574))]);
+        // The original's CG mode (おたのしみ, its 1st button), through its
+        // fades; Escape goes back to the title's cover.
+        vnr_core::run_headless(&mut shell, &mixer, 60, &[(0, click(640, 574))]);
+        let canvas = vnr_core::run_headless(&mut shell, &mixer, 150, &[(0, click(640, 412))]);
+        assert!(shell.session().own_screen(), "no CG mode");
+        shoot(&canvas, "title-cg-mode");
+        vnr_core::run_headless(&mut shell, &mixer, 150, &[(0, key(Key::Escape))]);
+        assert!(shell.session().at_title() && !shell.session().own_screen());
         settings.start = vnr_core::settings::StartScreen::Universal;
         shell.set_settings(settings);
 

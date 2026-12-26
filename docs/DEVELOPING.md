@@ -583,7 +583,12 @@ while the voice is louder than its threshold; the opening movie
 (`OPEN.avi`, Indeo 5 with Microsoft ADPCM sound), with the pointer
 hidden while it plays as `Movie.mod` does; the original's title
 (the logo with its voice once the game is finished, the cover, the menu
-of `menu.TEXB` and its extras submenu); the original's backlog
+of `menu.TEXB` and its extras submenu); the original's CG, sound and
+recollection modes, which the submenu opens (`omake`: `FUN_10001410`,
+`FUN_10004ce0` and `FUN_10003850`, each a background and the pieces of
+a `.TEXB` sheet from the tables in `scrth.dll`, with their fades; a
+scene replayed there comes back to the recollection mode, as
+`0x10010036` does); the original's backlog
 (`backlog`, states 0xc8 and 0xc9: the scene under black at half
 opacity, the entries laid out around the current one as `FUN_10012990`
 does, in their characters' colours, and the bar of `BKLOG.TEXB` with
@@ -617,11 +622,17 @@ known differences are deliberate or not yet settled:
 - VNRevival's own save format; the original's saves (`SISGOnn.BIN`)
   are not read.
 - The original title only shows with *At start* set to it. Its
-  つづきから, おぷしょん and the extras submenu open VNRevival's load,
-  settings and extras screens, and so does the window's OPTION tab: the
-  original's own save, option and extras screens are not drawn. Its
-  BACKLOG tab opens the original's backlog, except with high contrast
-  on, which gets VNRevival's history.
+  つづきから and おぷしょん open VNRevival's load and settings screens,
+  and so does the window's OPTION tab: the original's own save and
+  option screens are not drawn. Its BACKLOG tab opens the original's
+  backlog, except with high contrast on, which gets VNRevival's history.
+- The keys of the extras' screens move as the original's do, and Enter
+  picks what they are on, as a click would; the original's Enter only
+  opens a CG. The recollection mode's left key looks for the previous
+  heroine by system bit, as its buttons do (the original reads the game
+  flags of the same numbers there, and loops for ever when none is set),
+  and its right key starts from the first slot (the original's starts
+  from a heroine's button, 0xf).
 - The backlog's keys are read from `InputKeybord.mod` by index, which
   was not followed into that module: VNRevival gives them the up and
   down arrows, Page Up and Page Down (and left and right), Enter or
@@ -657,7 +668,8 @@ walkthroughs: two of 郁子's choices that belong to 冬乃's route, and
 sets her count to 美織's plus one (`730mi`), and her ending then never
 comes. `the_staff_roll_runs_to_the_logo`, `every_scene_replays_to_its_end`
 and `every_gallery_picture_and_track_is_there` check the rest of the
-extras and the ending, and `the_backlog_shows_the_history` the
+extras and the ending, `the_titles_extras_are_the_originals` the
+original's extras screens, and `the_backlog_shows_the_history` the
 backlog.
 
 ## ぷれじゃ〜ボックス: what is implemented

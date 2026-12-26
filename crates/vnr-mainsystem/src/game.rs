@@ -31,6 +31,7 @@ use crate::ini::Ini;
 use crate::manpu::{self, Anim, Kept};
 use crate::message::{self, Art, Button, Look, Message, Pace, Pen, State};
 use crate::movie::Movie;
+use crate::omake::{self, Omake};
 use crate::stage::{self, Base, CENTRE, Figure, LEFT, Placed, RIGHT, ScreenMouth, Stage};
 use crate::title::{self, Item as TitleItem, Menu};
 use crate::vm::{Flow, Host, Library, Machine, Snapshot, Stop, Value};
@@ -173,9 +174,25 @@ enum Mode {
     Cover,
     /// The title's menu.
     Menu(Menu),
+    /// The original's extras ([`omake`]), and the fades to and from them.
+    Extras,
     /// VNRevival has a screen of its own open.
     Paused,
 }
+
+/// What comes once the fade of the extras is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Next {
+    Open(omake::Screen),
+    /// The title, from its cover (title state 0).
+    Title,
+    /// A scene of the recollection mode, by index in [`SCENES`].
+    Replay(usize),
+}
+
+/// The title's music fades this long once an extra is picked (title
+/// state 100).
+const EXTRAS_MUSIC_FADE_MS: i32 = 500;
 
 /// Where the logo is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,6 +265,13 @@ pub struct Engine {
     /// is kept.
     replaying: bool,
     title_art: Option<Arc<title::Art>>,
+    /// The original's extras while one is open, its pictures, what comes
+    /// after the fade under way, and whether the scene replayed came from
+    /// the recollection mode (which it goes back to, `0x10010036`).
+    omake: Option<Omake>,
+    omake_art: Option<omake::Art>,
+    omake_next: Option<Next>,
+    omake_return: bool,
 
     /// The screen being built and the one shown (`0x10052ac0`,
     /// `0x10052abc`).
@@ -780,7 +804,62 @@ impl Engine {
     /// `title.BGD` and the menu.
     fn title_menu(&mut self) {
         self.present(Some(title::TITLE), Kind::Cross, title::CROSS_MS);
-        self.mode = Mode::Menu(Menu::main(self.has_saves(), self.finished()));
+        self.mode = Mode::Menu(Menu::main(self.has_saves(), self.extras_open()));
+    }
+
+    /// おたのしみ is on the title: the game was finished, or the extras
+    /// are unlocked.
+    fn extras_open(&self) -> bool {
+        self.finished() || self.player.unlock_all
+    }
+
+    /// An extra was picked (title states 0x14 and 100): the music fades
+    /// out in 500 ms and the screen to black in a second, then `screen`
+    /// opens.
+    fn leave_title(&mut self, screen: omake::Screen) {
+        self.stop_music(EXTRAS_MUSIC_FADE_MS);
+        self.present(None, Kind::ToColor(Color::BLACK), title::FADE_MS);
+        self.mode = Mode::Extras;
+        self.omake_next = Some(Next::Open(screen));
+    }
+
+    /// Draws the extras' screen, or the CG it shows.
+    fn draw_omake(&mut self, canvas: &mut Canvas) {
+        let Some(o) = &self.omake else {
+            return;
+        };
+        if let Some(name) = o.view_name() {
+            canvas.clear(Color::BLACK);
+            if let Some(p) = self.assets.picture(&format!("EVDATA/{name}.CGD")) {
+                canvas.draw(&p.sprite, p.x, p.y, 255);
+            }
+        } else if let Some(art) = &mut self.omake_art {
+            o.draw(canvas, art);
+        }
+    }
+
+    /// The extras' screen as it is now.
+    fn omake_canvas(&mut self) -> Canvas {
+        let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        canvas.clear(Color::BLACK);
+        self.draw_omake(&mut canvas);
+        canvas
+    }
+
+    /// The extras' screen goes to black in a second, then `next`.
+    fn close_omake(&mut self, next: Next) {
+        let old = self.omake_canvas();
+        let mut black = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        black.clear(Color::BLACK);
+        self.omake = None;
+        self.wipe = Some(Wipe::new(
+            Kind::ToColor(Color::BLACK),
+            old,
+            black,
+            self.frame,
+            title::FADE_MS,
+        ));
+        self.omake_next = Some(next);
     }
 
     /// The engine's clock for the manga symbols, in ms.
@@ -1186,6 +1265,10 @@ impl Game {
             credits_seen: false,
             replaying: false,
             title_art: None,
+            omake: None,
+            omake_art: None,
+            omake_next: None,
+            omake_return: false,
             stage: Stage::default(),
             shown: Stage::default(),
             shown_canvas,
@@ -1367,6 +1450,8 @@ impl Game {
         e.movie = None;
         e.movie_scene = false;
         e.backlog = None;
+        e.omake = None;
+        e.omake_next = None;
     }
 
     /// The game is over (state 0xe6): what it found is kept, and the
@@ -1376,7 +1461,12 @@ impl Game {
         self.engine.flags.end_game();
         self.store();
         self.reset();
-        if self.engine.replaying {
+        if self.engine.replaying && std::mem::take(&mut self.engine.omake_return) {
+            // Back to the recollection mode (`0x10010036`).
+            self.engine.replaying = false;
+            self.engine.mode = Mode::Extras;
+            self.engine.omake_next = Some(Next::Open(omake::Screen::Scenes));
+        } else if self.engine.replaying {
             self.engine.replaying = false;
             self.engine.mode = Mode::Paused;
             self.engine.event = Some(SessionEvent::ToMenu);
@@ -1409,11 +1499,11 @@ impl Game {
             TitleItem::Load => e.event = Some(SessionEvent::OpenLoad),
             TitleItem::Options => e.event = Some(SessionEvent::OpenSettings),
             TitleItem::Extras => e.mode = Mode::Menu(Menu::extras()),
-            TitleItem::Gallery | TitleItem::Music | TitleItem::Scenes => {
-                e.event = Some(SessionEvent::OpenExtras);
-            }
+            TitleItem::Gallery => e.leave_title(omake::Screen::Gallery),
+            TitleItem::Music => e.leave_title(omake::Screen::Music),
+            TitleItem::Scenes => e.leave_title(omake::Screen::Scenes),
             TitleItem::Back => {
-                e.mode = Mode::Menu(Menu::main(e.has_saves(), e.finished()));
+                e.mode = Mode::Menu(Menu::main(e.has_saves(), e.extras_open()));
             }
             TitleItem::Exit => e.event = Some(SessionEvent::Exit),
         }
@@ -1435,6 +1525,10 @@ impl Game {
     fn input(&mut self, frame: &Frame<'_>) {
         let e = &mut self.engine;
         e.clicked = false;
+        if e.mode == Mode::Extras {
+            self.omake_input(frame);
+            return;
+        }
         let mut advance = false;
         let mut pick: Option<usize> = None;
         let mut title_pick: Option<usize> = None;
@@ -1548,6 +1642,138 @@ impl Game {
         {
             self.pick_title(item);
         }
+    }
+
+    /// Opens `screen` of the original's extras, fading in from black in a
+    /// second (state 1 of each).
+    fn open_omake(&mut self, screen: omake::Screen) {
+        let e = &mut self.engine;
+        let all = e.player.unlock_all;
+        let hair = e.ini.hair();
+        let seen = |n: u32| {
+            let f = PICTURE_FLAGS + n;
+            all || e.store.system.flag(f) || e.flags.flag(f)
+        };
+        let o = match screen {
+            omake::Screen::Gallery => Omake::gallery(seen, hair),
+            omake::Screen::Music => Omake::music(),
+            omake::Screen::Scenes => {
+                let heroines = (0..gallery::SCENE_HEROINES.len() as u32)
+                    .map(|i| all || e.store.system.system(100 + i))
+                    .collect();
+                let open = SCENES.iter().map(|s| seen(s.flag)).collect();
+                Omake::scenes(heroines, open, hair)
+            }
+        };
+        if e.omake_art.as_ref().is_none_or(|a| a.screen() != screen) {
+            e.omake_art = Some(omake::Art::load(&mut e.assets, screen));
+        }
+        e.omake = Some(o);
+        let new = e.omake_canvas();
+        let mut black = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        black.clear(Color::BLACK);
+        e.wipe = Some(Wipe::new(
+            Kind::FromColor(Color::BLACK),
+            black,
+            new,
+            e.frame,
+            title::FADE_MS,
+        ));
+        e.mode = Mode::Extras;
+    }
+
+    /// The extras' frame: the player's input, once no fade is under way.
+    fn omake_input(&mut self, frame: &Frame<'_>) {
+        let mut input = omake::Input::default();
+        for event in frame.input {
+            match *event {
+                InputEvent::MouseMove { x, y } => input.pointer = Some((x, y)),
+                InputEvent::MouseDown {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                } => {
+                    input.pointer = Some((x, y));
+                    input.click = true;
+                }
+                InputEvent::MouseDown {
+                    button: MouseButton::Right,
+                    ..
+                }
+                | InputEvent::KeyDown(Key::Escape | Key::Backspace) => input.back = true,
+                InputEvent::KeyDown(Key::Enter | Key::Space) => input.confirm = true,
+                InputEvent::KeyDown(Key::Up) => input.dir = Some(omake::Dir::Up),
+                InputEvent::KeyDown(Key::Down) => input.dir = Some(omake::Dir::Down),
+                InputEvent::KeyDown(Key::Left) => input.dir = Some(omake::Dir::Left),
+                InputEvent::KeyDown(Key::Right) => input.dir = Some(omake::Dir::Right),
+                _ => {}
+            }
+        }
+        let e = &mut self.engine;
+        if let Some(p) = input.pointer {
+            e.pointer = p;
+        }
+        if e.wipe.is_some() || e.omake_next.is_some() {
+            return;
+        }
+        let now = e.now();
+        let Some(o) = e.omake.as_mut() else {
+            return;
+        };
+        let before = o.clone();
+        let Some(cue) = o.input(input, now) else {
+            return;
+        };
+        match cue {
+            omake::Cue::Leave => {
+                if before.screen == omake::Screen::Music {
+                    e.stop_music(0);
+                }
+                e.close_omake(Next::Title);
+            }
+            omake::Cue::Cross => {
+                // A CG opens or closes through a second's cross-fade
+                // (states 0xb and 0xe).
+                let after = e.omake.replace(before);
+                let old = e.omake_canvas();
+                e.omake = after;
+                let new = e.omake_canvas();
+                e.wipe = Some(Wipe::new(Kind::Cross, old, new, e.frame, title::FADE_MS));
+            }
+            omake::Cue::Replay(i) => e.close_omake(Next::Replay(i)),
+            omake::Cue::Play(t) => e.play_music(TRACKS[t].0, 0),
+            omake::Cue::Stop => e.stop_music(0),
+        }
+    }
+
+    /// The fade of the extras is over: what comes next.
+    fn omake_step(&mut self, next: Next) {
+        match next {
+            Next::Open(screen) => self.open_omake(screen),
+            Next::Title => self.engine.cover(),
+            Next::Replay(i) => {
+                let script = SCENES[i].script;
+                if let Err(err) = self.replay(script) {
+                    eprintln!("{err}");
+                    self.open_omake(omake::Screen::Scenes);
+                    return;
+                }
+                self.engine.omake_return = true;
+            }
+        }
+    }
+
+    /// Replays the scene of `script` as a game of its own (`+0x5d44`).
+    fn replay(&mut self, script: &str) -> Result<(), String> {
+        self.new_game();
+        self.engine.replaying = true;
+        self.engine.omake_return = false;
+        self.vm.reset();
+        if !self.vm.load(script) {
+            self.engine.replaying = false;
+            return Err(format!("the script of {script} is missing"));
+        }
+        Ok(())
     }
 
     /// The player picked option `i` of the choice.
@@ -1752,6 +1978,19 @@ impl Game {
             Mode::Menu(_) => {
                 if e.wipe.as_ref().is_some_and(|w| w.done(e.frame)) {
                     e.wipe = None;
+                }
+            }
+            Mode::Extras => {
+                if e.wipe.as_ref().is_some_and(|w| !w.done(e.frame)) {
+                    return;
+                }
+                e.wipe = None;
+                let now = e.now();
+                if let Some(o) = &mut e.omake {
+                    o.tick(now);
+                }
+                if let Some(next) = e.omake_next.take() {
+                    self.omake_step(next);
                 }
             }
             Mode::Movie => {
@@ -1982,6 +2221,10 @@ impl Game {
                 }
                 return;
             }
+            None if e.omake.is_some() => {
+                e.draw_omake(canvas);
+                return;
+            }
             None => {
                 canvas.blend_from(&e.shown_canvas, 255);
                 let frame = e.lip.as_ref().map(|l| l.frame);
@@ -2205,14 +2448,7 @@ impl Session for Game {
                 let scene = (SCENES.iter())
                     .find(|s| s.script == id)
                     .ok_or_else(|| format!("no scene {id}"))?;
-                self.new_game();
-                self.engine.replaying = true;
-                self.vm.reset();
-                if !self.vm.load(scene.script) {
-                    self.engine.replaying = false;
-                    return Err(format!("the script of {id} is missing"));
-                }
-                Ok(())
+                self.replay(scene.script)
             }
         }
     }
@@ -2272,7 +2508,20 @@ impl Session for Game {
     }
 
     fn own_screen(&self) -> bool {
-        self.engine.backlog.is_some()
+        self.engine.backlog.is_some() || self.engine.mode == Mode::Extras
+    }
+
+    /// A scene picked in the original's recollection mode is playing.
+    fn in_scene(&self) -> bool {
+        self.engine.replaying && self.engine.omake_return
+    }
+
+    /// Ends that scene as its script's end would: back to the
+    /// recollection mode.
+    fn leave_scene(&mut self) {
+        if self.in_scene() {
+            self.game_over();
+        }
     }
 
     /// `Movie.mod` hides the pointer once a movie starts (`ShowCursor(FALSE)`
@@ -3038,6 +3287,221 @@ mod tests {
         }
         assert_eq!(seen, ["logo", "cover", "menu", "game"]);
         assert_eq!(game.script(), "pror1");
+    }
+
+    /// Runs frames until `done`, giving `input` on the first.
+    fn drive(
+        game: &mut Game,
+        frame: &mut u64,
+        canvas: &mut Canvas,
+        mixer: &Mixer,
+        input: &[InputEvent],
+        done: impl Fn(&Game) -> bool,
+    ) {
+        for i in 0..60 * 20 {
+            let given: &[InputEvent] = if i == 0 { input } else { &[] };
+            let mut f = Frame {
+                number: *frame,
+                input: given,
+                canvas,
+                mixer,
+            };
+            *frame += 1;
+            game.update(&mut f);
+            if i > 0 && done(game) {
+                return;
+            }
+        }
+        panic!("never got there, in {:?}", game.engine.mode);
+    }
+
+    #[test]
+    fn the_titles_extras_are_the_originals() {
+        let Some(dir) = game_dir() else { return };
+        let shots = std::env::var_os("MAINSYSTEM_SHOTS").map(PathBuf::from);
+        let mut game = Game::new(&dir, String::new()).unwrap();
+        game.apply(&PlayerSettings {
+            unlock_all: true,
+            ..PlayerSettings::default()
+        });
+        game.start(Start::OriginalTitle).unwrap();
+        let mixer = Mixer::new(16);
+        let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        let mut n = 0;
+        let click = |x, y| {
+            vec![
+                InputEvent::MouseMove { x, y },
+                InputEvent::MouseDown {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                },
+            ]
+        };
+        let settled = |g: &Game| g.engine.wipe.is_none();
+        let open = |screen| {
+            move |g: &Game| {
+                settled(g) && g.engine.omake.as_ref().is_some_and(|o| o.screen == screen)
+            }
+        };
+        let cover = |g: &Game| g.engine.mode == Mode::Cover;
+        let shot = |canvas: &Canvas, name: &str| {
+            if let Some(dir) = &shots {
+                canvas.save_png(&dir.join(name)).unwrap();
+            }
+        };
+        let to_extras = |game: &mut Game, n: &mut u64, canvas: &mut Canvas, row: i32| {
+            drive(game, n, canvas, &mixer, &[], |g| cover(g) && settled(g));
+            let menu = |g: &Game| matches!(g.engine.mode, Mode::Menu(_)) && settled(g);
+            drive(game, n, canvas, &mixer, &click(400, 300), menu);
+            // おたのしみ is there with the extras unlocked.
+            drive(
+                game,
+                n,
+                canvas,
+                &mixer,
+                &click(400, 323 + 3 * 45 + 20),
+                |g| matches!(&g.engine.mode, Mode::Menu(m) if !m.is_main()),
+            );
+            drive(
+                game,
+                n,
+                canvas,
+                &mixer,
+                &click(400, 323 + row * 45 + 20),
+                |g| g.engine.mode == Mode::Extras,
+            );
+            assert_eq!(game.engine.music, None, "the title's music fades out");
+        };
+
+        // The CG mode: a picture opens and closes, exit goes to the cover.
+        to_extras(&mut game, &mut n, &mut canvas, 0);
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &[],
+            open(omake::Screen::Gallery),
+        );
+        let page = |g: &Game| g.engine.omake.as_ref().unwrap().page;
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(500, 550),
+            |g| page(g) == 1,
+        );
+        shot(&canvas, "cg-mode.png");
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(70, 120),
+            |g| settled(g) && g.engine.omake.as_ref().unwrap().view.is_some(),
+        );
+        assert_eq!(game.engine.omake.as_ref().unwrap().view, Some(12));
+        shot(&canvas, "cg-view.png");
+        let closed = |g: &Game| settled(g) && g.engine.omake.as_ref().unwrap().view.is_none();
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(10, 10),
+            closed,
+        );
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(750, 560),
+            cover,
+        );
+        assert_eq!(game.engine.music.as_deref(), Some(title::MUSIC));
+
+        // The sound mode: a track picked and played.
+        to_extras(&mut game, &mut n, &mut canvas, 1);
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &[],
+            open(omake::Screen::Music),
+        );
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(100, 170),
+            |g| g.engine.omake.as_ref().unwrap().track == Some(1),
+        );
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(410, 560),
+            |g| g.engine.music.is_some(),
+        );
+        assert_eq!(game.engine.music.as_deref(), Some(TRACKS[1].0));
+        shot(&canvas, "sound-mode.png");
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(750, 560),
+            cover,
+        );
+        assert_eq!(game.engine.music.as_deref(), Some(title::MUSIC));
+
+        // The recollection mode: a scene replays, and leaving it from the
+        // pause menu comes back here.
+        to_extras(&mut game, &mut n, &mut canvas, 2);
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &[],
+            open(omake::Screen::Scenes),
+        );
+        assert_eq!(game.engine.omake.as_ref().unwrap().heroine, Some(0));
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(240, 250),
+            |g| g.engine.mode == Mode::Message,
+        );
+        shot(&canvas, "recollection-scene.png");
+        assert!(game.in_scene() && game.script().starts_with("mayuka_728ma"));
+        game.leave_scene();
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &[],
+            open(omake::Screen::Scenes),
+        );
+        assert!(!game.in_scene() && !game.engine.replaying);
+        shot(&canvas, "recollection-mode.png");
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(750, 560),
+            cover,
+        );
     }
 
     #[test]

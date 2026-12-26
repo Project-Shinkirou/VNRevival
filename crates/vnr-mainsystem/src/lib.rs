@@ -15,6 +15,7 @@ pub mod ini;
 pub mod manpu;
 pub mod message;
 pub mod movie;
+pub mod omake;
 pub mod options;
 pub mod stage;
 pub mod title;

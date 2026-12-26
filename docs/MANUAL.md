@@ -120,7 +120,14 @@ extras button in the original: open the pause menu over it and choose
 menu. つづきから opens VNRevival's load screen once there is a save,
 おぷしょん VNRevival's settings, and おたのしみ, which appears once you
 have finished the game (or with *Unlock this game's extras*), leads to
-VNRevival's gallery, music room and scenes. After the staff roll the
+the game's own CG, sound and recollection modes. The CG mode shows the
+pictures twelve a page (click one to see it full screen, click again to
+go back); the sound mode plays the track you pick with ▶ and stops it
+with ■; the recollection mode has a button for each heroine whose ending
+you have seen, and replays her scenes (at the end of one you come back
+to it; *Scene list* in the pause menu leaves it early). EXIT, a right
+click or Escape goes back to the title. VNRevival's extras, in its menu,
+list the same pictures, tracks and scenes. After the staff roll the
 game goes back to the logo.
 
 サマー・ラディッシュ・バケーション！！'s own title starts as the original's:
