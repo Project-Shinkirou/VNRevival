@@ -32,6 +32,7 @@ use crate::cockpit::{self, Button};
 use crate::config::{self, Config, Options};
 use crate::extras::{self, Extras};
 use crate::movie::{self, Movie};
+use crate::omake::{self, Omake};
 use crate::options::GameOptions;
 use crate::rec::{self, Rec};
 use crate::scene::{self, Content, DEFAULT_Z, FADE_STEPS, HEIGHT, OO_STEPS, Place, Scene, WIDTH};
@@ -749,6 +750,11 @@ pub struct Game {
     extras: Extras,
     /// A memory of the extras is playing.
     replaying: bool,
+    /// The original's extras (the title's 閲覧, 回想, 鑑賞), when open.
+    omake: Option<Omake>,
+    /// A memory picked there plays: the title opens again on this page of
+    /// the memories when it ends (title state 1000).
+    omake_return: Option<usize>,
     /// The original's settings screen, when open.
     config: Option<Config>,
     /// The original's history, when open.
@@ -853,6 +859,8 @@ impl Game {
             title_page: None,
             extras,
             replaying: false,
+            omake: None,
+            omake_return: None,
             config: None,
             rec: None,
             sl: None,
@@ -1620,6 +1628,153 @@ impl Game {
         e.sound
             .play(&mut e.assets, TITLE_CHANNEL, TITLE_MUSIC, true, 100);
         e.mode = Mode::Title(title);
+        if let Some(page) = self.omake_return.take() {
+            self.open_omake(1, page);
+        }
+    }
+
+    /// Opens screen `screen` of the original's extras (0 CG, 1 memories,
+    /// 2 music), the memories on `page` (`0x405ce0`).
+    fn open_omake(&mut self, screen: usize, page: usize) {
+        self.e.cockpit_hover = None;
+        let omake = match screen {
+            0 => {
+                let seen = &self.system.data.cg_seen;
+                let all = self.e.player.unlock_all;
+                Omake::gallery(&self.extras.cgs, |i| all || extras::bit(seen, i))
+            }
+            1 => {
+                let mut vm = Machine::new(Pc {
+                    script: 0,
+                    record: 0,
+                });
+                self.system.data.lend(&mut vm);
+                let memories = (self.extras.memories.iter())
+                    .map(|m| {
+                        let open = self.e.player.unlock_all || vm.flag(m.flag);
+                        (m.thumbnail.clone(), open)
+                    })
+                    .collect();
+                Omake::memories(page, memories)
+            }
+            _ => {
+                // The music room stops the title's music (state 200).
+                self.e.sound.stop(TITLE_CHANNEL, 100);
+                Omake::music(self.extras.songs.len())
+            }
+        };
+        self.omake = Some(omake);
+    }
+
+    /// The original's extras' frame.
+    fn omake_input(&mut self, frame: &Frame<'_>) {
+        let mut input = omake::Input::default();
+        for event in frame.input {
+            match *event {
+                InputEvent::MouseMove { x, y } => input.pointer = Some((x, y)),
+                InputEvent::MouseDown {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                } => {
+                    input.pointer = Some((x, y));
+                    input.click = true;
+                }
+                InputEvent::MouseDown {
+                    button: MouseButton::Right,
+                    ..
+                }
+                | InputEvent::KeyDown(Key::Escape | Key::Backspace) => input.back = true,
+                InputEvent::KeyDown(Key::Enter | Key::Space) => input.confirm = true,
+                InputEvent::KeyDown(Key::Up | Key::Left) => input.dir = -1,
+                InputEvent::KeyDown(Key::Down | Key::Right) => input.dir = 1,
+                _ => {}
+            }
+        }
+        let now = frame.number;
+        let Some(omake) = self.omake.as_mut() else {
+            return;
+        };
+        if let Some(cue) = omake.input(input, now) {
+            self.omake_cue(cue, now);
+        }
+        let busy = self.e.sound.busy(TITLE_CHANNEL);
+        if let Some(cue) = self.omake.as_mut().and_then(|o| o.tick(now, busy)) {
+            self.omake_cue(cue, now);
+        }
+    }
+
+    fn omake_cue(&mut self, cue: omake::Cue, now: u64) {
+        use omake::Cue;
+        let Some(omake) = self.omake.as_mut() else {
+            return;
+        };
+        let e = &mut self.e;
+        match cue {
+            Cue::Leave => {
+                let music = omake.screen == omake::Screen::Music;
+                self.omake = None;
+                if music {
+                    e.sound.stop(TITLE_CHANNEL, 50);
+                    e.sound
+                        .play(&mut e.assets, TITLE_CHANNEL, TITLE_MUSIC, true, 100);
+                }
+            }
+            Cue::Show(n) => {
+                // A picture that does not open is not shown (`Spd_Load`).
+                if let Some(name) = self.extras.cgs.get(n)
+                    && let Some(sprite) = e.assets.picture(name)
+                {
+                    omake.view(n, sprite.width, now);
+                }
+            }
+            Cue::Replay(n) => {
+                let page = omake.page;
+                if let Err(err) = self.replay_memory(n) {
+                    eprintln!("{err}");
+                    return;
+                }
+                self.omake = None;
+                self.omake_return = Some(page);
+            }
+            Cue::Play(n) => {
+                if let Some(song) = self.extras.songs.get(n) {
+                    let file = song.file.clone();
+                    e.sound
+                        .play(&mut e.assets, TITLE_CHANNEL, &file, false, 100);
+                }
+            }
+            Cue::Pause(paused) => {
+                if let Some(mixer) = &e.sound.mixer {
+                    mixer.set_paused(TITLE_CHANNEL, paused);
+                }
+            }
+            Cue::Stop => e.sound.stop(TITLE_CHANNEL, 50),
+        }
+    }
+
+    /// Starts memory `n` of the extras from its label, with `S55H` set
+    /// (`0x405ce0` state `0x96`); its `END 10` comes back to the title.
+    fn replay_memory(&mut self, n: usize) -> Result<(), String> {
+        let id = (self.extras.memories.get(n))
+            .map(|m| m.script.clone())
+            .ok_or_else(|| format!("there is no memory {n}"))?;
+        let pc = self
+            .extras
+            .memory_start(&self.program, &id)
+            .ok_or_else(|| format!("there is no memory {id}"))?;
+        self.vm = self.fresh_machine()?;
+        self.vm.pc = pc;
+        self.system.data.lend(&mut self.vm);
+        if let Some(flag) = crate::vm::flag_value(REPLAY_FLAG) {
+            self.vm.set_flag(flag, true);
+        }
+        let e = &mut self.e;
+        e.sound.stop(TITLE_CHANNEL, 50);
+        e.scene = Scene::default();
+        e.history.clear();
+        e.mode = Mode::Running;
+        Ok(())
     }
 
     /// `REQ` after the title: starts the season chosen (`Cmd_REQ`,
@@ -1728,7 +1883,7 @@ impl Game {
                 self.system.data.lend(&mut self.vm);
                 self.system.save();
             }
-            Action::Extras(_) => self.e.event = Some(SessionEvent::OpenExtras),
+            Action::Extras(screen) => self.open_omake(screen, 0),
             // The original's settings screen (`CONF_*`) is not there yet:
             // VNRevival's own are in its menu.
             Action::Config => self.open_config(true),
@@ -1857,6 +2012,10 @@ impl Game {
     }
 
     fn input(&mut self, frame: &Frame<'_>) {
+        if self.omake.is_some() {
+            self.omake_input(frame);
+            return;
+        }
         if self.config.is_some() {
             self.config_input(frame);
             return;
@@ -1914,6 +2073,7 @@ impl Game {
             return;
         }
         if let Mode::Title(title) = &mut self.e.mode {
+            title.unlocked = self.e.player.unlock_all;
             let back = frame.input.iter().any(|e| {
                 matches!(
                     e,
@@ -2122,6 +2282,10 @@ impl Game {
         }
         let rec_open = self.rec.is_some();
         let e = &mut self.e;
+        if let Some(omake) = &self.omake {
+            omake.draw(canvas, &mut e.assets, &self.extras.cgs, e.frame);
+            return;
+        }
         if let Some(config) = &self.config {
             config.draw(canvas, &mut e.assets);
             return;
@@ -2231,7 +2395,7 @@ impl Game {
             _ => Vec::new(),
         };
         let e = &mut self.e;
-        if self.config.is_some() {
+        if self.config.is_some() || self.omake.is_some() {
             return;
         }
         if self.rec.is_some() {
@@ -2742,7 +2906,20 @@ impl Session for Game {
     }
 
     fn own_screen(&self) -> bool {
-        self.config.is_some() || self.rec.is_some() || self.sl.is_some()
+        self.config.is_some() || self.rec.is_some() || self.sl.is_some() || self.omake.is_some()
+    }
+
+    /// A memory picked in the original's extras is playing.
+    fn in_scene(&self) -> bool {
+        self.omake_return.is_some() && !matches!(self.e.mode, Mode::Title(_))
+    }
+
+    /// Ends that memory as its `END 10` would, back to the memories.
+    fn leave_scene(&mut self) {
+        if self.in_scene() {
+            self.e.mode = Mode::Running;
+            self.end(10);
+        }
     }
 
     fn changed_settings(&mut self) -> Option<PlayerSettings> {
@@ -2779,6 +2956,15 @@ impl Session for Game {
             && self.e.movie.is_some()
         {
             mixer.set_paused(MOVIE_CHANNEL, frozen);
+        }
+        // The music room's track, unless it was paused there.
+        if let Some(mixer) = &self.e.sound.mixer
+            && self
+                .omake
+                .as_ref()
+                .is_some_and(|o| o.playback == omake::Playback::Playing)
+        {
+            mixer.set_paused(TITLE_CHANNEL, frozen);
         }
     }
 
@@ -3413,6 +3599,150 @@ mod tests {
             |g| { matches!(g.e.mode, Mode::Message { .. }) }
         ));
         assert_eq!(game.season, 1);
+    }
+
+    /// The title's 閲覧, 回想 and 鑑賞 open the original's own screens; a
+    /// memory picked there comes back to its page when it ends.
+    #[test]
+    fn the_titles_extras_are_the_originals() {
+        let Some(mut game) = open() else { return };
+        let mixer = Mixer::new(sound::CHANNELS);
+        let mut canvas = Canvas::new(WIDTH, HEIGHT);
+        game.system.data.settings[0] = 1;
+        // GRP42 seen, and the first memory open.
+        let grp42 = game.extras.cg("GRP42").unwrap();
+        extras::set_bit(&mut game.system.data.cg_seen, grp42);
+        let mut vm = game.fresh_machine().unwrap();
+        game.system.data.lend(&mut vm);
+        vm.set_flag(game.extras.memories[0].flag, true);
+        game.system.data.keep(&vm);
+        game.start(Start::OriginalTitle).unwrap();
+        assert!(run_until(
+            &mut game,
+            &mut canvas,
+            &mixer,
+            100,
+            |_| vec![],
+            |g| matches!(g.e.mode, Mode::Title(_))
+        ));
+        let shot = |canvas: &Canvas, name: &str| {
+            if let Some(dir) = std::env::var_os("VNR_SHOT_DIR") {
+                canvas.save_png(&PathBuf::from(dir).join(name)).unwrap();
+            }
+        };
+        let press = |x, y| {
+            vec![InputEvent::MouseDown {
+                button: MouseButton::Left,
+                x,
+                y,
+            }]
+        };
+        let step = |game: &mut Game, canvas: &mut Canvas, events: Vec<InputEvent>| {
+            run_until(game, canvas, &mixer, 1, |_| events.clone(), |_| false);
+        };
+        // 閲覧: the gallery, on the page of GRP42.
+        step(&mut game, &mut canvas, press(700, 20));
+        assert!(
+            game.omake
+                .as_ref()
+                .is_some_and(|o| o.screen == omake::Screen::Gallery)
+        );
+        assert!(!game.at_title() && game.own_screen());
+        let page = extras::CG_PAGES
+            .iter()
+            .position(|p| (p.1..p.1 + p.2).contains(&grp42))
+            .unwrap();
+        let slot = grp42 - extras::CG_PAGES[page].1;
+        step(&mut game, &mut canvas, press(45 + 57 * page as i32 + 5, 65));
+        step(
+            &mut game,
+            &mut canvas,
+            vec![InputEvent::MouseMove { x: 700, y: 20 }],
+        );
+        shot(&canvas, "tcd3_eturan.png");
+        let (x, y) = (
+            82 + 164 * (slot % 4) as i32 + 10,
+            91 + 123 * (slot / 4) as i32 + 10,
+        );
+        step(&mut game, &mut canvas, press(x, y));
+        assert_eq!(game.omake.as_ref().unwrap().view.map(|v| v.cg), Some(grp42));
+        // It is wider than the screen: it scrolls.
+        run_until(&mut game, &mut canvas, &mixer, 120, |_| vec![], |_| false);
+        let now = game.e.frame;
+        assert!(game.omake.as_ref().unwrap().view.unwrap().offset(now) > 0);
+        shot(&canvas, "tcd3_eturan_view.png");
+        step(&mut game, &mut canvas, press(10, 10));
+        assert_eq!(game.omake.as_ref().unwrap().view, None);
+        // Right: back to the title.
+        step(
+            &mut game,
+            &mut canvas,
+            vec![InputEvent::MouseDown {
+                button: MouseButton::Right,
+                x: 10,
+                y: 10,
+            }],
+        );
+        assert!(game.omake.is_none() && game.at_title());
+        // 回想: the first memory plays, then its page comes back.
+        step(&mut game, &mut canvas, press(700, 70));
+        assert!(
+            game.omake
+                .as_ref()
+                .is_some_and(|o| o.screen == omake::Screen::Memories)
+        );
+        shot(&canvas, "tcd3_kaisou.png");
+        step(&mut game, &mut canvas, press(100, 100));
+        assert!(game.omake.is_none() && game.in_scene());
+        game.e.player.skip_unread = true;
+        let back = run_until(
+            &mut game,
+            &mut canvas,
+            &mixer,
+            100_000,
+            |g| {
+                if let Mode::Choice { .. } = g.e.mode {
+                    return press(400, 300);
+                }
+                vec![InputEvent::KeyDown(Key::Control)]
+            },
+            |g| g.omake.is_some(),
+        );
+        assert!(back, "the memory did not come back");
+        let omake = game.omake.as_ref().unwrap();
+        assert_eq!((omake.screen, omake.page), (omake::Screen::Memories, 0));
+        assert!(!game.in_scene());
+        // Left early from the pause menu: back to the same page.
+        step(&mut game, &mut canvas, press(100, 100));
+        run_until(&mut game, &mut canvas, &mixer, 60, |_| vec![], |_| false);
+        assert!(game.in_scene());
+        game.leave_scene();
+        assert!(run_until(
+            &mut game,
+            &mut canvas,
+            &mixer,
+            1000,
+            |_| vec![],
+            |g| g.omake.is_some()
+        ));
+        step(&mut game, &mut canvas, press(700, 30));
+        // 鑑賞 (open once winter is finished): the first track plays.
+        game.open_omake(2, 0);
+        assert!(!game.e.sound.playing[TITLE_CHANNEL].is_some());
+        step(&mut game, &mut canvas, press(520, 520));
+        assert_eq!(
+            game.e.sound.playing[TITLE_CHANNEL]
+                .as_ref()
+                .map(|p| p.file.as_str()),
+            Some(game.extras.songs[0].file.as_str())
+        );
+        shot(&canvas, "tcd3_kansyou.png");
+        step(&mut game, &mut canvas, press(700, 30));
+        assert!(
+            game.e.sound.playing[TITLE_CHANNEL]
+                .as_ref()
+                .is_some_and(|p| p.file == TITLE_MUSIC)
+        );
     }
 
     /// The install's `SYSTEM.DAT` lists the scenes the original left; the

@@ -33,6 +33,7 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] Books and seasons, cockpit, settings, notebook saves, REC history, extras
 - [x] Every true and bad ending and the extra story played by the tests
 - [x] Complete in 0.10.0
+- [x] The title's 閲覧, 回想 and 鑑賞 open the original's own extras (D35)
 
 ### Snow Radish Vacation — OverflowADV3 (`vnr-adv3`)
 - [x] Every command the scripts use and every effect of the CPU module

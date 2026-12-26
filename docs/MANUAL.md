@@ -195,7 +195,13 @@ bookmark you used last; 戻る goes back to the menu, and so does the end
 of winter. With *System → At start* set to the game's title, the
 original title comes first: click a bookmark's 最初から to choose its
 season, 続きから to load, or 初期化 to empty it (it asks first). Its
-other buttons open VNRevival's extras and the game's own settings. The
+other buttons open the game's own extras and settings: 閲覧 the pictures
+by part of the year (click one to see it full screen, click again to go
+back), 回想 the scenes by heroine (at the end of one you come back to its
+page; *Scene list* in the pause menu leaves it early), and 鑑賞 the music
+room, with play, pause, stop, previous and next. A right click or Escape
+goes back to the title. VNRevival's extras, in its menu, list the same
+pictures, scenes and tracks. The
 first time the original title is shown, the opening movie plays first,
 as in the original; it is in the scene list of the extras too.
 

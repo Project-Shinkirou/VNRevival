@@ -245,3 +245,12 @@ others in ＭＳ Ｐゴシック (`CHRnnnFontName`, `CHRnnnFontFlag`). With *Gam
 text font* on "Original" both are used, and bold widens each letter by 0.02 em,
 measured in a screenshot. With any other font the player's choice is used for
 everyone, and the heroines' lines keep the bold.
+
+**D35. A game's own extras are kept beside VNRevival's.** Where the
+original has its own gallery, scene replay or music room, the buttons
+that open them in the original open them in VNRevival too, drawn as the
+original draws them, and VNRevival's extras (its menu, the pause menu)
+list the same things, as D29 does for サマー・ラディッシュ・バケーション！！.
+A scene picked in the original's screens can be left from the pause menu
+back to them, and *Unlock this game's extras* opens them as it opens
+VNRevival's. 果てしなく青い、この空の下で… is the first to do so this way.

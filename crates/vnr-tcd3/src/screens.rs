@@ -227,6 +227,8 @@ pub struct Title {
     /// Whether the books page is behind the season select (the game's own
     /// title); without it, back goes to VNRevival's menu.
     pub books: bool,
+    /// *Unlock this game's extras*: the music room opens before winter.
+    pub unlocked: bool,
 }
 
 impl Title {
@@ -236,6 +238,7 @@ impl Title {
             book,
             hover: None,
             books: true,
+            unlocked: false,
         }
     }
 
@@ -245,6 +248,7 @@ impl Title {
             book,
             hover: None,
             books,
+            unlocked: false,
         }
     }
 
@@ -267,7 +271,7 @@ impl Title {
                         picture,
                         at: (hit.0, hit.1),
                         hit,
-                        enabled: !(i + 9 == MUSIC_ITEM && data.before_winter()),
+                        enabled: !(i + 9 == MUSIC_ITEM && self.music_closed(data)),
                     });
                 }
                 out
@@ -361,6 +365,11 @@ impl Title {
         }
     }
 
+    /// The music room stays closed until a book has finished winter.
+    fn music_closed(&self, data: &SystemData) -> bool {
+        data.before_winter() && !self.unlocked
+    }
+
     fn back(&mut self) -> Option<Action> {
         match self.page {
             Page::Books => None,
@@ -388,7 +397,7 @@ impl Title {
         canvas.clear(Color::BLACK);
         match self.page {
             Page::Books | Page::Confirm { .. } => {
-                let base = if data.before_winter() {
+                let base = if self.music_closed(data) {
                     "GD\\SYS\\SHIORI_BASE2"
                 } else {
                     "GD\\SYS\\SHIORI_BASE"
@@ -533,6 +542,19 @@ mod tests {
             Some(Action::Extras(0))
         );
         assert_eq!(season_text(&data, 0, 4), SEASON_TEXTS[10]);
+    }
+
+    #[test]
+    fn unlocking_the_extras_opens_the_music_room() {
+        let data = SystemData::default();
+        let mut title = Title::books(0);
+        title.unlocked = true;
+        let click = Input {
+            pointer: Some((700, 120)),
+            click: true,
+            ..Input::default()
+        };
+        assert_eq!(title.input(&data, click), Some(Action::Extras(2)));
     }
 
     #[test]

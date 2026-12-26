@@ -398,9 +398,15 @@ negative); music, effects and voices on the engine's 24 sound slots,
 with loops and fades (Ogg Vorbis, with its loop points); and the
 original's screens: the title with its three bookmarks and the season
 select, the settings screen (`CONF`), the history (`REC`), the save and
-load notebooks, the extra story's menu and the opening movie (MPEG-1,
-decoded by VNTools-rs's `mpeg1`). The gallery, scene replay and music
-room are read from what `OMAKE` sets up (`SET_GM`, `SET_MM`, `SET_SM`).
+load notebooks, the extra story's menu, the opening movie (MPEG-1,
+decoded by VNTools-rs's `mpeg1`) and the extras the title's 閲覧, 回想
+and 鑑賞 open (`omake.rs`, `0x405ce0`): the CG gallery by part of the
+year, with the wide `GRP42` scrolling to its end and back; the memories
+by heroine, the title coming back to the same page when one ends; and
+the music room with its play, pause, stop, previous and next, going on
+to the next track when one ends. VNRevival's gallery, scene replay and
+music room list the same things, read from what `OMAKE` sets up
+(`SET_GM`, `SET_MM`, `SET_SM`).
 
 What outlives a play-through, as in the original's `SAVE/SYSTEM.DAT`
 (imported from it the first time), is kept in `system.json`: the three
@@ -424,7 +430,13 @@ deliberate:
   auto mode, window opacity, skipping unread text, waiting for the
   voice) are VNRevival's, shown and changed on both screens; F2, F3, F4
   and the pause menu open VNRevival's screens, the cockpit and the title
-  the original's.
+  the original's. The extras are there twice too: the title's buttons
+  open the original's, the interface's menu VNRevival's.
+- A memory picked in the original's extras can be left from the pause
+  menu (*Scene list*), back to its page; the original has no way out
+  but its end.
+- *Unlock this game's extras* opens the original's gallery, memories
+  and music room too, as it does VNRevival's.
 - The opening movie plays the first time the original title is shown,
   not before VNRevival's menu; the scene list plays it too.
 - A page too large for the original window (larger text sizes, or a

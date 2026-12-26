@@ -10,6 +10,7 @@ pub mod config;
 pub mod extras;
 pub mod game;
 pub mod movie;
+pub mod omake;
 pub mod options;
 pub mod rec;
 pub mod scene;
