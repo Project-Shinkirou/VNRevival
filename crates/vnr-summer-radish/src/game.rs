@@ -84,6 +84,11 @@ const QUIT_RESTART: i32 = 1;
 /// Input does not end the movie before this (`0x10004fa0` of
 /// `Graphic.sdll`, `0x10001820` of `Movie.mod`).
 const MOVIE_HELD_MS: u64 = 1000;
+/// The opening movie, which `proro` plays.
+const OPENING_MOVIE: &str = "summer_op.mpg";
+/// The id of the opening movie in the interface's scene list, which has it
+/// first, as for the other games; the original's replay mode does not.
+pub const MOVIE_SCENE: &str = "OPENING";
 
 /// How often what is kept across games is written if it changed.
 const STORE_FRAMES: u64 = 10 * FPS as u64;
@@ -218,6 +223,9 @@ pub struct Game {
     byte_view: Option<Arc<Sprite>>,
     /// The movie, and the frame it started at.
     movie: Option<(Movie, Option<u64>)>,
+    /// The movie was picked in the interface's scene list: its end goes
+    /// back there.
+    movie_scene: bool,
 
     /// The screen being built and the one shown.
     stage: Stage,
@@ -314,6 +322,7 @@ impl Game {
             scene_from: None,
             byte_view: None,
             movie: None,
+            movie_scene: false,
             stage: Stage::default(),
             shown: Stage::default(),
             shown_canvas,
@@ -458,6 +467,7 @@ impl Game {
         self.scene_from = None;
         self.byte_view = None;
         self.movie = None;
+        self.movie_scene = false;
         self.lip = None;
         self.message = None;
         self.window_shown = false;
@@ -502,6 +512,16 @@ impl Game {
 
     /// Runs a scene of the replay mode by itself, for the interface.
     fn start_scene(&mut self, id: &str) -> Result<(), String> {
+        if id == MOVIE_SCENE {
+            self.original = false;
+            self.booting = false;
+            self.reset();
+            if !self.play_movie(OPENING_MOVIE) {
+                return Err(format!("cannot play {OPENING_MOVIE}"));
+            }
+            self.movie_scene = true;
+            return Ok(());
+        }
         let scenes = extras::scenes(&self.files.replay, &self.vm);
         if !scenes.iter().any(|(script, _)| script == id) {
             return Err(format!("no scene {id}"));
@@ -1385,7 +1405,11 @@ impl Game {
         if over {
             self.stop(CHANNEL_MOVIE);
             self.movie = None;
-            self.done();
+            if std::mem::take(&mut self.movie_scene) {
+                self.end();
+            } else {
+                self.done();
+            }
         }
     }
 
@@ -2130,8 +2154,14 @@ impl Session for Game {
     }
 
     fn scenes(&mut self) -> Vec<ReplayScene> {
-        (extras::scenes(&self.files.replay, &self.vm).into_iter())
-            .map(|(id, unlocked)| {
+        let movie = ReplayScene {
+            id: MOVIE_SCENE.into(),
+            title: String::new(),
+            group: "オープニング".into(),
+            unlocked: true,
+        };
+        let scenes =
+            (extras::scenes(&self.files.replay, &self.vm).into_iter()).map(|(id, unlocked)| {
                 let (group, title) = extras::scene_title(&id);
                 ReplayScene {
                     title: title.to_string(),
@@ -2139,11 +2169,15 @@ impl Session for Game {
                     unlocked,
                     id,
                 }
-            })
-            .collect()
+            });
+        std::iter::once(movie).chain(scenes).collect()
     }
 
+    /// The title's picture for the movie, an event picture of each scene.
     fn scene_thumbnail(&mut self, index: usize) -> Option<Arc<Sprite>> {
+        let Some(index) = index.checked_sub(1) else {
+            return self.cover();
+        };
         let scenes = extras::scenes(&self.files.replay, &self.vm);
         let path = extras::scene_picture(&scenes.get(index)?.0, &self.files.cg, &self.vm)?;
         self.assets.sprite(&path)

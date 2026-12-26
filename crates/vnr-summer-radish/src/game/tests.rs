@@ -966,6 +966,37 @@ fn the_opening_movie_plays() {
     assert!(!p.game.play_movie("summer_op.mpg"));
 }
 
+/// The interface's scene list has the opening movie first, under the
+/// title's picture; its end goes back to the list.
+#[test]
+fn the_opening_movie_is_a_scene() {
+    let Some(mut game) = open() else { return };
+    let scenes = game.scenes();
+    assert_eq!(scenes[0].id, MOVIE_SCENE);
+    assert!(scenes[0].unlocked && scenes[0].title.is_empty());
+    let cover = game.scene_thumbnail(0).unwrap();
+    assert_eq!((cover.width, cover.height), (stage::WIDTH, stage::HEIGHT));
+    game.start(Start::Scene(MOVIE_SCENE.into())).unwrap();
+    let mut p = Player::new(game);
+    for _ in 0..30 {
+        assert_eq!(p.step(&[]), SessionEvent::Continue);
+    }
+    assert_eq!(p.game.mode, Mode::Movie);
+    assert!(p.mixer.is_playing(CHANNEL_MOVIE) && p.game.hides_pointer());
+    for _ in 0..60 * 2 {
+        p.step(&[]);
+    }
+    let event = p.click_at(400, 300);
+    let event = if event == SessionEvent::Continue {
+        p.step(&[])
+    } else {
+        event
+    };
+    assert_eq!(event, SessionEvent::ToMenu);
+    assert_eq!(p.game.mode, Mode::Ended);
+    assert!(p.game.movie.is_none() && !p.mixer.is_playing(CHANNEL_MOVIE));
+}
+
 /// The uniforms come out of black with the first one lit, are shown whole
 /// and asked about; いいえ, a click off the answers and the right button
 /// go back.
@@ -1435,20 +1466,21 @@ fn the_staff_roll_plays() {
 #[test]
 fn every_scene_plays_to_its_end() {
     let Some(mut game) = open() else { return };
-    let scenes = game.scenes();
+    let mut scenes = game.scenes();
+    assert_eq!(scenes.remove(0).id, MOVIE_SCENE);
     assert_eq!(scenes.len(), 19);
     assert!(game.start(Start::Scene("PRORO".into())).is_err());
     let mut pictures = BTreeSet::new();
     for (i, scene) in scenes.iter().enumerate() {
         let picture = extras::scene_picture(&scene.id, &game.files.cg, &game.vm).unwrap();
         assert!(pictures.insert(picture), "{}", scene.id);
-        let thumbnail = game.scene_thumbnail(i).unwrap();
+        let thumbnail = game.scene_thumbnail(i + 1).unwrap();
         assert_eq!(
             (thumbnail.width, thumbnail.height),
             (stage::WIDTH, stage::HEIGHT)
         );
     }
-    assert!(game.scene_thumbnail(19).is_none());
+    assert!(game.scene_thumbnail(20).is_none());
     for scene in scenes {
         // Only the harem's button has no number.
         assert!(!scene.group.is_empty());
@@ -1948,7 +1980,7 @@ fn routes_of_the_walkthrough() {
                     let mut game = open().unwrap();
                     let end = play_route(&mut game, route);
                     let scenes: BTreeSet<_> = (game.scenes().into_iter())
-                        .filter(|s| s.unlocked)
+                        .filter(|s| s.unlocked && s.id != MOVIE_SCENE)
                         .map(|s| s.id)
                         .collect();
                     let shots: Vec<_> = game.gallery().into_iter().map(|e| e.variants).collect();

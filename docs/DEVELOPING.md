@@ -833,7 +833,9 @@ known differences are deliberate:
   button of its own on the line (D33).
 - The interface's scene list shows a picture of each scene (one it shows,
   from a table in `extras.rs`): the original's replay mode has only
-  buttons with their names.
+  buttons with their names. The list starts with the opening movie
+  (under the title's picture), which the original's replay mode does
+  not have, as for the other games.
 - 93 voices that six scripts ask for are not in the game; nothing plays
   in their place.
 

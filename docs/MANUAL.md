@@ -606,7 +606,8 @@ the original count too. Its gallery, music room and scene list are the
 original's own CG, sound and replay modes, with the same pictures,
 tracks and scenes, which open in both at the same time; all the tracks
 open together once you have reached an ending, as in the original. The
-scenes are named as on the original's buttons, by heroine.
+scenes are named as on the original's buttons, by heroine, and the
+opening movie comes first in the list, open from the start.
 
 For ぷれじゃ〜ボックス VNRevival reads `SAVE\SAVEFL99.SAV`, and, while
 they belong to the same scripts (as the original checks), what you
