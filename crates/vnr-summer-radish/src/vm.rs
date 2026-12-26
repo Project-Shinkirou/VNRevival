@@ -524,15 +524,21 @@ impl Machine {
         self.locals.get(name).and_then(int).unwrap_or(0)
     }
 
-    /// Whether the variable of a prefixed name, `$` for a global and `@`
-    /// for a local, is not 0 (`Var_GetByPrefix` `0x1000e050`).
-    pub fn is_set(&self, name: &str) -> bool {
+    /// The variable of a prefixed name, `$` for a global and `@` for a
+    /// local, as an integer; 0 when missing (`Var_GetByPrefix`
+    /// `0x1000e050`).
+    pub fn prefixed_int(&self, name: &str) -> i32 {
         let value = match name.split_at_checked(1) {
             Some(("$", name)) => self.globals.variables.get(name),
             Some(("@", name)) => self.locals.get(name),
             _ => None,
         };
-        value.and_then(int).is_some_and(|n| n != 0)
+        value.and_then(int).unwrap_or(0)
+    }
+
+    /// Whether the variable of a prefixed name is not 0.
+    pub fn is_set(&self, name: &str) -> bool {
+        self.prefixed_int(name) != 0
     }
 
     pub fn set_local(&mut self, name: &str, value: Value) {

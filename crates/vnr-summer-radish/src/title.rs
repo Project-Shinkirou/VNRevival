@@ -24,15 +24,15 @@ const MOVED: i32 = 4;
 
 /// `left,top,width,height`; the fifth number of the file is not a size.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct Area {
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
+pub struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }
 
 impl Area {
-    fn read(ini: &Profile, section: &str, key: &str) -> Self {
+    pub fn read(ini: &Profile, section: &str, key: &str) -> Self {
         let mut n = (ini.get(section, key).unwrap_or_default().split(','))
             .map(|n| n.trim().parse().unwrap_or(0));
         let mut next = || n.next().unwrap_or(0);

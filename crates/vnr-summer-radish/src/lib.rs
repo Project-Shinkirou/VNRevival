@@ -10,6 +10,7 @@
 
 pub mod assets;
 pub mod config;
+pub mod extras;
 pub mod game;
 pub mod names;
 pub mod screens;

@@ -12,8 +12,6 @@
 //! A game starts from the original's title, or straight at the name
 //! entry when the interface's menu asked for a new one: the script then
 //! goes unseen through its logo and title.
-//!
-//! The extras of the title are still left out.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,9 +21,9 @@ use overflow_mainsystem::xml_script::{BGM_FADE_MS, BYTE_PICTURES, PLACES, PLAYER
 use vnr_core::mpeg::Movie;
 use vnr_core::ui::Surface;
 use vnr_core::{
-    BackendError, Canvas, Clip, Color, FPS, Font, FontFamily, Frame, GameOption, HistoryEntry,
-    InputEvent, Key, Language, Mixer, MouseButton, SaveData, Session, SessionEvent,
-    Settings as PlayerSettings, Sprite, Start,
+    BackendError, Canvas, Clip, Color, FPS, Font, FontFamily, Frame, GalleryEntry, GameOption,
+    HistoryEntry, InputEvent, Key, Language, Mixer, MouseButton, ReplayScene, SaveData, Session,
+    SessionEvent, Settings as PlayerSettings, Sprite, Start, Track as MusicTrack,
 };
 use vnr_mainsystem::game::{MOUTH_LEVEL, MOUTH_MS, MOUTH_PATTERN, MOUTH_WINDOW};
 use vnr_mainsystem::message::{Input, Look, Message, Pace, Pen, State};
@@ -34,6 +32,7 @@ use vnr_mainsystem::wipe::{Kind as WipeKind, Wipe};
 
 use crate::assets::{self, Assets, Kind, effect_path, picture_path, voice_path};
 use crate::config::{Config, NAMES};
+use crate::extras::{self, Extras};
 use crate::names;
 use crate::screens::{self, Cue, Screen};
 use crate::stage::{self, Positions, Stage};
@@ -67,6 +66,13 @@ const FIRST_START: &str = "初回起動";
 const LOGO: &str = "ロゴ表示";
 /// Set by the endings: the logo the game starts again with.
 const NEXT_LOGO: &str = "次回ロゴ";
+/// Set by the endings: the title has its extras.
+const CLEAR: &str = "$clear";
+/// The script that plays the scene `RESULT` names.
+const REPLAY: &str = "REPLAY";
+const RESULT: &str = "RESULT";
+/// Quit codes from here on leave the game, a scene too.
+const QUIT_GAME: i32 = 0x80;
 /// The quit code that starts the game again, at the end of the credits.
 const QUIT_RESTART: i32 = 1;
 /// Input does not end the movie before this (`0x10004fa0` of
@@ -105,6 +111,8 @@ enum Mode {
     Wipe,
     /// The title menu, [`Game::menu`].
     Title,
+    /// The CG, sound or replay mode, [`Game::extras`].
+    Extras,
     /// The interface asks for the hero's names.
     Names,
     /// [`Game::movie`] plays.
@@ -137,6 +145,13 @@ struct Menu {
     leaving: Option<Leave>,
     /// Out of sight, behind the load screen.
     away: bool,
+}
+
+/// What comes once a screen of the extras has faded out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum After {
+    Close,
+    Scene(String),
 }
 
 /// The track that plays.
@@ -172,6 +187,12 @@ pub struct Game {
     screen: Option<Screen>,
     /// The result of the screen while it fades out.
     result: Option<i32>,
+    /// The files of the extras, and the one of them on screen.
+    files: extras::Files,
+    extras: Option<Extras>,
+    after: Option<After>,
+    /// The replay mode while one of its scenes runs.
+    scene_from: Option<Extras>,
     /// The shop's picture that `BYTEVIEW` shows over everything.
     byte_view: Option<Arc<Sprite>>,
     /// The movie, and the frame it started at.
@@ -230,6 +251,7 @@ impl Game {
         let config = Config::read(&assets.profile("CONFIG")?);
         let positions = Positions::read(&assets.profile("GRAPHIC")?);
         let window = Window::load(&mut assets)?;
+        let files = extras::Files::load(&mut assets)?;
         let player = PlayerSettings::default();
         let mut shown_canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
         shown_canvas.clear(Color::BLACK);
@@ -256,6 +278,10 @@ impl Game {
             menu: None,
             screen: None,
             result: None,
+            files,
+            extras: None,
+            after: None,
+            scene_from: None,
             byte_view: None,
             movie: None,
             stage: Stage::default(),
@@ -303,6 +329,9 @@ impl Game {
         self.menu = None;
         self.screen = None;
         self.result = None;
+        self.extras = None;
+        self.after = None;
+        self.scene_from = None;
         self.byte_view = None;
         self.movie = None;
         self.lip = None;
@@ -344,6 +373,20 @@ impl Game {
             eprintln!("{e}");
             self.end();
         }
+    }
+
+    /// Runs a scene of the replay mode by itself, for the interface.
+    fn start_scene(&mut self, id: &str) -> Result<(), String> {
+        let scenes = extras::scenes(&self.files.replay, &self.vm);
+        if !scenes.iter().any(|(script, _)| script == id) {
+            return Err(format!("no scene {id}"));
+        }
+        self.original = false;
+        self.booting = false;
+        self.reset();
+        self.vm.start(REPLAY)?;
+        self.vm.set_local(RESULT, Value::Str(id.to_string()));
+        Ok(())
     }
 
     /// Goes back to the last of the recorded steps of a game.
@@ -897,6 +940,187 @@ impl Game {
         }
     }
 
+    // --- the extras
+
+    /// `EASYCGMODE`, `EASYSOUNDMODE` and `EASYREPLAYMODE`: the screen fades
+    /// in over the title's.
+    fn open_extras(&mut self, opened: Result<Extras, String>) {
+        match opened {
+            Ok(extras) => {
+                self.skipping = false;
+                self.window_shown = false;
+                if extras.is_sound() {
+                    self.fade_music(0);
+                }
+                self.extras = Some(extras);
+                self.mode = Mode::Extras;
+                self.fade_extras(self.shown_canvas.clone());
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                self.done();
+            }
+        }
+    }
+
+    fn extras_canvas(&self) -> Canvas {
+        let mut canvas = self.shown_canvas.clone();
+        if let Some(extras) = &self.extras {
+            extras.draw(&mut canvas);
+        }
+        canvas
+    }
+
+    /// Fades from `old` to the screen of the extras as it is now.
+    fn fade_extras(&mut self, old: Canvas) {
+        let new = self.extras_canvas();
+        self.wipe = Some(Wipe::new(
+            WipeKind::Cross,
+            old,
+            new,
+            self.frame,
+            extras::FADE_MS,
+        ));
+    }
+
+    fn extras_input(&mut self, frame: &Frame<'_>) {
+        for event in frame.input {
+            // A click or Enter ends a fade and does nothing else.
+            let fading = self.wipe.is_some();
+            let old = matches!(event, InputEvent::MouseDown { .. } | InputEvent::KeyDown(_))
+                .then(|| self.extras_canvas());
+            let Some(extras) = &mut self.extras else {
+                return;
+            };
+            let cue = match event {
+                InputEvent::MouseMove { x, y } => {
+                    self.pointer = (*x, *y);
+                    if !fading {
+                        extras.point(self.pointer);
+                    }
+                    None
+                }
+                InputEvent::MouseDown {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                } => {
+                    self.pointer = (*x, *y);
+                    self.clicked |= fading;
+                    (!fading)
+                        .then(|| extras.click(&mut self.assets, self.pointer))
+                        .flatten()
+                }
+                InputEvent::KeyDown(Key::Enter | Key::Space) => {
+                    self.clicked |= fading;
+                    (!fading).then(|| extras.enter(&mut self.assets)).flatten()
+                }
+                _ if fading => None,
+                InputEvent::MouseDown {
+                    button: MouseButton::Right,
+                    ..
+                }
+                | InputEvent::KeyDown(Key::Escape) => extras.cancel(),
+                InputEvent::KeyDown(key) => {
+                    extras.key(*key);
+                    None
+                }
+                _ => None,
+            };
+            let (Some(cue), Some(old)) = (cue, old) else {
+                continue;
+            };
+            self.after = match cue {
+                extras::Cue::Turn => {
+                    self.fade_extras(old);
+                    continue;
+                }
+                extras::Cue::Play(tune) => {
+                    self.play_music(tune.name, tune.looping);
+                    continue;
+                }
+                extras::Cue::Stop => {
+                    self.stop_music();
+                    continue;
+                }
+                extras::Cue::Scene(script) => {
+                    self.fade_music(0);
+                    Some(After::Scene(script))
+                }
+                extras::Cue::Close => {
+                    if extras.is_sound() {
+                        self.fade_music(0);
+                    }
+                    Some(After::Close)
+                }
+            };
+            self.wipe = Some(Wipe::new(
+                WipeKind::Cross,
+                old,
+                self.shown_canvas.clone(),
+                self.frame,
+                extras::FADE_MS,
+            ));
+        }
+    }
+
+    fn tick_extras(&mut self) {
+        let playing = self.playing(CHANNEL_MUSIC + self.music_channel);
+        let now = self.frame * 1000 / u64::from(FPS);
+        let Some(extras) = &mut self.extras else {
+            return;
+        };
+        if extras.tick(now, playing) {
+            self.stop_music();
+        }
+        let Some(wipe) = &self.wipe else { return };
+        if !wipe.done(self.frame) && !self.clicked {
+            return;
+        }
+        self.wipe = None;
+        match self.after.take() {
+            Some(After::Close) => {
+                self.extras = None;
+                self.done();
+            }
+            Some(After::Scene(script)) => self.play_scene(script),
+            None => {
+                // The mouse may have moved meanwhile.
+                if let Some(extras) = &mut self.extras {
+                    extras.point(self.pointer);
+                }
+            }
+        }
+    }
+
+    /// `ReplayMode_Click` (`0x10005dc0`): the scene runs over the replay
+    /// mode, which comes back after it.
+    fn play_scene(&mut self, script: String) {
+        self.scene_from = self.extras.take();
+        self.vm.set_local(RESULT, Value::Str(script));
+        self.mode = Mode::Running;
+        if let Err(e) = self.vm.run_nested(REPLAY) {
+            eprintln!("{e}");
+            self.scene_over(0);
+        }
+    }
+
+    /// The scene ended with `code`.
+    fn scene_over(&mut self, code: i32) {
+        let extras = self.scene_from.take().filter(|_| code < QUIT_GAME);
+        if extras.is_none() {
+            return self.end();
+        }
+        self.reset();
+        self.extras = extras;
+        self.mode = Mode::Extras;
+        let ini = &self.files.replay;
+        let looping = (ini.get("TOTAL", "BGMLOOP")).is_some_and(|v| v.eq_ignore_ascii_case("TRUE"));
+        let name = ini.get("TOTAL", "BGMNAME").unwrap_or_default().to_string();
+        self.play_music(name, looping);
+        self.fade_extras(self.shown_canvas.clone());
+    }
+
     // --- the movie
 
     /// `PLAYMOVIE` (`Fn_PLAYMOVIE` `0x10006260`); `false` if there is
@@ -976,7 +1200,8 @@ impl Game {
                     self.end();
                 }
                 Stop::Quit(code) => self.quit(code),
-                Stop::NestedEnd(_) | Stop::Idle => self.end(),
+                Stop::NestedEnd(code) => self.scene_over(code),
+                Stop::Idle => self.end(),
             }
         }
     }
@@ -1090,8 +1315,21 @@ impl Game {
             }
             Request::StopSe => self.stop(CHANNEL_SOUND),
             Request::NameEntry | Request::DefaultName => self.default_names(),
-            // Screens of the game's own that are not there yet.
-            Request::SoundMode(_) | Request::CgMode(_) | Request::ReplayMode(_) => {}
+            Request::CgMode(_) => {
+                let ini = &self.files.cg;
+                let opened = Extras::graphics(ini, &mut self.assets, &self.vm, self.pointer);
+                return self.open_extras(opened);
+            }
+            Request::SoundMode(_) => {
+                let ini = &self.files.sound;
+                let opened = Extras::sound(ini, &mut self.assets, &self.vm, self.pointer);
+                return self.open_extras(opened);
+            }
+            Request::ReplayMode(_) => {
+                let ini = &self.files.replay;
+                let opened = Extras::scenes(ini, &mut self.assets, &self.vm, self.pointer);
+                return self.open_extras(opened);
+            }
         }
         self.done();
     }
@@ -1103,6 +1341,7 @@ impl Game {
         match self.mode {
             Mode::Title => return self.title_input(frame),
             Mode::Screen => return self.screen_input(frame),
+            Mode::Extras => return self.extras_input(frame),
             Mode::Movie => {
                 for event in frame.input {
                     match event {
@@ -1246,6 +1485,7 @@ impl Game {
             }
             Mode::Title => self.tick_title(),
             Mode::Screen => self.tick_screen(),
+            Mode::Extras => self.tick_extras(),
             Mode::Movie => self.tick_movie(),
             Mode::Running | Mode::Choice { .. } | Mode::Names | Mode::Ended => {}
         }
@@ -1325,6 +1565,11 @@ impl Game {
         {
             return screen.draw(canvas);
         }
+        if self.wipe.is_none()
+            && let Some(extras) = &self.extras
+        {
+            return extras.draw(canvas);
+        }
         if let Some(wipe) = &self.wipe {
             wipe.draw(canvas, self.frame);
         } else {
@@ -1391,7 +1636,7 @@ impl Session for Game {
 
     fn start(&mut self, start: Start) -> Result<(), String> {
         if let Start::Scene(id) = start {
-            return Err(format!("no scene {id}"));
+            return self.start_scene(&id);
         }
         self.original = start == Start::OriginalTitle;
         self.booting = !self.original;
@@ -1524,6 +1769,54 @@ impl Session for Game {
 
     fn set_auto(&mut self, auto: bool) {
         self.auto = auto;
+    }
+
+    fn gallery(&mut self) -> Vec<GalleryEntry> {
+        (extras::graphics(&self.files.cg, &self.vm).iter())
+            .map(|shots| GalleryEntry {
+                variants: shots.iter().map(|s| s.seen).collect(),
+            })
+            .collect()
+    }
+
+    fn gallery_thumbnail(&mut self, index: usize) -> Option<Arc<Sprite>> {
+        extras::thumbnail(&self.files.cg, &mut self.assets, index).map(Arc::new)
+    }
+
+    fn gallery_picture(&mut self, index: usize, variant: usize) -> Option<Arc<Sprite>> {
+        let entries = extras::graphics(&self.files.cg, &self.vm);
+        self.assets.sprite(&entries.get(index)?.get(variant)?.path)
+    }
+
+    /// The original's sound mode has every track once the title opens it.
+    fn tracks(&mut self) -> Vec<MusicTrack> {
+        let heard = self.vm.is_set(CLEAR);
+        (extras::tunes(&self.files.sound, &self.vm).iter())
+            .map(|t| MusicTrack {
+                title: extras::tune_title(&t.name).to_string(),
+                heard,
+            })
+            .collect()
+    }
+
+    fn track(&mut self, index: usize) -> Option<Arc<Clip>> {
+        let tunes = extras::tunes(&self.files.sound, &self.vm);
+        let tune = tunes.get(index)?;
+        self.assets.music(&tune.name, tune.looping)
+    }
+
+    fn scenes(&mut self) -> Vec<ReplayScene> {
+        (extras::scenes(&self.files.replay, &self.vm).into_iter())
+            .map(|(id, unlocked)| {
+                let (group, title) = extras::scene_title(&id);
+                ReplayScene {
+                    title: title.to_string(),
+                    group: group.to_string(),
+                    unlocked,
+                    id,
+                }
+            })
+            .collect()
     }
 }
 

@@ -194,3 +194,12 @@ stretches the movie in full screen only; in a window it plays at 640 × 480
 in a black frame. The names use the interface's options screen in place of
 the Windows dialog, at the same point of a new game, and can be changed
 later in Settings → Game, which the original does not allow.
+
+**D29. サマー・ラディッシュ・バケーション！！ has its extras twice.** The
+three screens of the original open from its title once an ending has been
+reached, and the interface lists the same pictures, tracks and scenes. A
+picture or scene opens in both with the same flag of the game; the tracks
+open all together with the title's second page, since the original keeps
+none of them locked. Tracks and scenes have the names written on the
+original's buttons. The original's picture viewer can scroll a picture
+larger than the screen, but the game has none, so that is left out.

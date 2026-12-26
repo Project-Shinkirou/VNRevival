@@ -1061,3 +1061,270 @@ fn the_shop_shows_the_job() {
     game.tick();
     assert!(game.byte_view.is_none() && game.mode == Mode::Running);
 }
+
+/// Opens an extra from the title, with `flags` set.
+fn open_extra(name: &str, flags: &[&str]) -> Option<Player> {
+    let mut game = open()?;
+    game.started = true;
+    for flag in flags.iter().chain(&["clear"]) {
+        (game.vm.globals.variables).insert(flag.to_string(), Value::Int(1));
+    }
+    game.start(Start::OriginalTitle).unwrap();
+    let mut p = Player::new(game);
+    p.title();
+    p.game.pick_title(Pick::Name(name.into()));
+    for _ in 0..35 {
+        p.step(&[]);
+    }
+    assert_eq!(p.game.mode, Mode::Extras);
+    assert!(p.game.wipe.is_some(), "it fades in");
+    p.faded();
+    Some(p)
+}
+
+impl Player {
+    fn extras(&self) -> &Extras {
+        self.game.extras.as_ref().unwrap()
+    }
+
+    /// Clicks a place of the click map.
+    fn click_chip(&mut self, chip: usize) {
+        let (x, y) = self.extras().point_of(chip).unwrap();
+        self.click_at(x, y);
+    }
+
+    /// Leaves the extras with their button: the title again.
+    fn leave_extras(&mut self, exit: usize) {
+        self.click_chip(exit);
+        self.title();
+        assert!(self.game.extras.is_none());
+    }
+}
+
+/// The CG mode shows the pictures seen, one after the other, and passes
+/// over the others.
+#[test]
+fn the_cg_mode_shows_what_was_seen() {
+    let flags = ["CG0065", "CG0067", "CG0100"];
+    let Some(mut p) = open_extra("_CG", &flags) else {
+        return;
+    };
+    p.shot("cg_mode");
+    assert_eq!(p.extras().chips(), 15);
+    // Every place of the click map is there.
+    for chip in 0..15 {
+        assert!(p.extras().point_of(chip).is_some(), "{chip}");
+    }
+    // The first entry has not been seen.
+    p.click_chip(0);
+    assert_eq!(p.extras().lit(), Some(0));
+    assert!(p.game.wipe.is_none());
+    p.key(Key::Down);
+    p.key(Key::Right);
+    assert_eq!(p.extras().lit(), Some(5));
+
+    // Back from the first page is the last, where the pin-up is.
+    p.click_chip(12);
+    p.shot("cg_mode_last");
+    p.click_chip(5);
+    assert!(p.extras().viewing());
+    p.faded();
+    p.click();
+    assert!(!p.extras().viewing(), "it has one picture");
+    p.faded();
+    p.click_chip(14);
+    p.click_chip(14);
+
+    // Entry 12: two of its four pictures, with three uniforms each.
+    p.click_chip(0);
+    for n in 0..6 {
+        assert!(p.extras().viewing(), "{n}");
+        p.click();
+        assert!(p.game.wipe.is_none(), "a click ends the fade");
+        p.key(Key::Enter);
+        assert!(p.game.wipe.is_some(), "the next fades in");
+    }
+    assert!(!p.extras().viewing());
+    p.faded();
+    // The right button leaves the pictures.
+    p.click_chip(0);
+    p.faded();
+    p.step(&[InputEvent::MouseDown {
+        button: MouseButton::Right,
+        x: 1,
+        y: 1,
+    }]);
+    assert!(!p.extras().viewing());
+    p.faded();
+    p.leave_extras(13);
+}
+
+/// The sound mode plays its tracks, goes around them and stops them; the
+/// title's music comes back after it.
+#[test]
+fn the_sound_mode_plays_every_track() {
+    let Some(mut p) = open_extra("_SOUND", &[]) else {
+        return;
+    };
+    let name = |p: &Player| p.game.music.as_ref().map(|t| t.name.clone());
+    assert_eq!(name(&p), None, "it opens in silence");
+    let tunes = extras::tunes(&p.game.files.sound, &p.game.vm);
+    assert_eq!(tunes.len(), 14);
+    // Without a track the play button does nothing, and back is the last.
+    p.click_chip(14);
+    assert_eq!(name(&p), None);
+    p.click_chip(16);
+    assert_eq!(name(&p).as_ref(), Some(&tunes[13].name));
+    p.click_chip(17);
+    assert_eq!(name(&p).as_ref(), Some(&tunes[0].name));
+    p.click_chip(3);
+    assert_eq!(name(&p).as_ref(), Some(&tunes[3].name));
+    p.shot("sound_mode");
+    let before = p.canvas.clone();
+    for _ in 0..31 {
+        p.step(&[]);
+    }
+    assert!(before.rgba() != p.canvas.rgba(), "its picture moves");
+    p.click_chip(15);
+    assert_eq!(name(&p), None);
+    p.click_chip(14);
+    assert_eq!(name(&p).as_ref(), Some(&tunes[3].name));
+
+    // The end of a track that does not loop.
+    p.click_chip(12);
+    assert!(!tunes[12].looping);
+    p.step(&[]);
+    assert!(name(&p).is_some());
+    p.mixer.stop(CHANNEL_MUSIC + p.game.music_channel);
+    p.step(&[]);
+    assert_eq!(name(&p), None);
+    p.leave_extras(18);
+    assert_eq!(name(&p).as_deref(), Some("01メインテーマ"));
+}
+
+/// Plays what is under way with the choices of a seed until `over`.
+fn skip_until(game: &mut Game, mut seed: u64, over: impl Fn(&Game) -> bool) -> usize {
+    game.player.skip_unread = true;
+    let mut messages = 0;
+    for _ in 0..1_000_000 {
+        if over(game) {
+            return messages;
+        }
+        game.frame += 1;
+        game.skipping = true;
+        match &game.mode {
+            Mode::Choice { items, .. } => {
+                let i = pick(&mut seed, items.len());
+                game.pick(i);
+            }
+            Mode::Message => messages += 1,
+            _ => {}
+        }
+        game.tick();
+        game.run();
+    }
+    panic!("no end, in {}", game.script());
+}
+
+/// A scene picked in the replay mode comes back to it, with its music.
+#[test]
+fn the_replay_mode_comes_back_after_a_scene() {
+    let Some(mut p) = open_extra("_REPLAY", &["HREP_NTHI"]) else {
+        return;
+    };
+    p.shot("replay_mode");
+    assert_eq!(p.extras().chips(), 13);
+    p.click_chip(0);
+    assert!(p.game.wipe.is_none(), "a locked one");
+    p.click_chip(11);
+    p.shot("replay_mode_2");
+    // Entry 17, the eighth of the second page.
+    p.click_chip(7);
+    p.message();
+    assert!(p.game.extras.is_none());
+    p.shot("replay_scene");
+    let messages = skip_until(&mut p.game, 1, |g| g.mode == Mode::Extras);
+    assert!(messages > 0);
+    p.number = p.game.frame + 1;
+    assert!(p.game.history.is_empty() && p.game.message.is_none());
+    p.faded();
+    assert_eq!(p.game.music.as_ref().unwrap().name, "01メインテーマ");
+    assert_eq!(p.extras().lit(), Some(7));
+    p.leave_extras(12);
+}
+
+/// The interface's own list plays every scene to its end.
+#[test]
+fn every_scene_plays_to_its_end() {
+    let Some(mut game) = open() else { return };
+    let scenes = game.scenes();
+    assert_eq!(scenes.len(), 19);
+    assert!(game.start(Start::Scene("PRORO".into())).is_err());
+    for scene in scenes {
+        assert!(!scene.title.is_empty() && !scene.group.is_empty());
+        assert!(!scene.unlocked, "{}", scene.id);
+        for seed in 0..3 {
+            game.start(Start::Scene(scene.id.clone())).unwrap();
+            let messages = skip_until(&mut game, seed, |g| g.mode == Mode::Ended);
+            assert!(messages > 0, "{}", scene.id);
+            assert_eq!(game.event.take(), Some(SessionEvent::ToMenu));
+        }
+    }
+}
+
+/// The gallery has every picture of the CG mode, all of the size of the
+/// screen, and the music room every track.
+#[test]
+fn the_gallery_and_the_music_are_complete() {
+    let Some(mut game) = open() else { return };
+    let gallery = game.gallery();
+    assert_eq!(gallery.len(), 31);
+    assert!(gallery.iter().all(|e| !e.seen()));
+    // Those of either hair: 34 of the 87 have both.
+    let mut pictures = BTreeSet::new();
+    for hair in [0, 0x1_0000] {
+        for (name, value) in &mut game.vm.globals.variables {
+            if name.starts_with("HAIR") {
+                *value = Value::Int(hair);
+            }
+        }
+        let shots = extras::graphics(&game.files.cg, &game.vm);
+        assert_eq!(shots.iter().flatten().count(), 87);
+        for (i, shots) in shots.iter().enumerate() {
+            for (v, shot) in shots.iter().enumerate() {
+                if pictures.insert(shot.path.clone()) {
+                    let p = game.gallery_picture(i, v).unwrap();
+                    assert_eq!((p.width, p.height), (stage::WIDTH, stage::HEIGHT));
+                }
+            }
+        }
+    }
+    assert_eq!(pictures.len(), 121);
+    for i in 0..31 {
+        let small = game.gallery_thumbnail(i).unwrap();
+        assert_eq!((small.width, small.height), (160, 120));
+    }
+    assert!(game.gallery_picture(31, 0).is_none());
+
+    // A flag opens its pictures, and the hair changes which they are.
+    let globals = &mut game.vm.globals.variables;
+    globals.insert("CG0020".into(), Value::Int(1));
+    globals.insert("HAIR神楽".into(), Value::Int(0x1_0000));
+    assert_eq!(game.gallery()[0].variants, [true, false, false]);
+    let shots = extras::graphics(&game.files.cg, &game.vm);
+    assert_eq!(shots[0][0].path, "GRAPHIC/EV_KG1a_H.CGD");
+    assert!(game.gallery_picture(0, 0).is_some());
+
+    let tracks = game.tracks();
+    assert_eq!(tracks.len(), 14);
+    assert!(tracks.iter().all(|t| !t.heard));
+    let tunes = extras::tunes(&game.files.sound, &game.vm);
+    for (track, tune) in tracks.iter().zip(&tunes) {
+        assert_ne!(track.title, tune.name, "it has a title");
+    }
+    (game.vm.globals.variables).insert("clear".into(), Value::Int(1));
+    assert!(game.tracks().iter().all(|t| t.heard));
+    for i in 0..14 {
+        assert!(game.track(i).is_some(), "{i}");
+    }
+}

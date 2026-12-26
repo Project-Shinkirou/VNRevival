@@ -83,7 +83,8 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] Title, name entry and opening movie
 - [x] Uniforms, maps and the part-time job, as `SummerRadish.sdll` does them
 - [ ] Staff roll
-- [ ] CG, sound and replay modes
+- [x] CG, sound and replay modes, and the same lists in the interface
+- [ ] CG, sound and replay modes compared with screenshots of the original
 - [ ] Saves, globals kept across playthroughs, import of the original's `SAVE` folder, settings
 - [ ] Translations
 - [ ] Every ending reached headless; interface tour
