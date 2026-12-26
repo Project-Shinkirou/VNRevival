@@ -2196,6 +2196,11 @@ impl Session for Game {
         self.engine.stop_all();
     }
 
+    /// The title menu's picture of a first play (look 0, `title`).
+    fn cover(&mut self) -> Option<Arc<Sprite>> {
+        self.engine.assets.picture("T00b.EVD").map(|p| p.sprite)
+    }
+
     fn set_auto(&mut self, auto: bool) {
         self.engine.auto = auto;
     }
@@ -2505,6 +2510,17 @@ mod tests {
 
     /// Plays every route of the walkthrough, each from a new game
     /// (`ADV3_ROUTE` names the only one to play).
+    #[test]
+    fn the_library_card_shows_the_title() {
+        let Some(dir) = std::env::var_os("ADV3_GAME_DIR").map(PathBuf::from) else {
+            eprintln!("ADV3_GAME_DIR not set, skipping");
+            return;
+        };
+        let mut game = Game::new(&dir, String::new()).unwrap();
+        let cover = game.cover().expect("no cover");
+        assert_eq!((cover.width, cover.height), (800, 600));
+    }
+
     #[test]
     fn routes_of_the_walkthrough() {
         let Some(dir) = std::env::var_os("ADV3_GAME_DIR").map(PathBuf::from) else {

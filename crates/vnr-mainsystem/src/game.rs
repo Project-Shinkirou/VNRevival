@@ -2702,6 +2702,11 @@ impl Session for Game {
         Some(Arc::new(message::cut(&sheet, x, 0, 160, 120)))
     }
 
+    /// The title's cover, `maintitle.BGD`.
+    fn cover(&mut self) -> Option<Arc<Sprite>> {
+        Some(self.engine.assets.picture(title::COVER)?.sprite)
+    }
+
     fn set_auto(&mut self, auto: bool) {
         self.engine.auto = auto;
     }
@@ -3091,6 +3096,14 @@ mod tests {
 
     /// The interface's scene list has the opening movie first, under the
     /// title's cover; its end goes back to the list.
+    #[test]
+    fn the_library_card_shows_the_cover() {
+        let Some(dir) = game_dir() else { return };
+        let mut game = Game::new(&dir, String::new()).unwrap();
+        let cover = game.cover().expect("no cover");
+        assert_eq!((cover.width, cover.height), (stage::WIDTH, stage::HEIGHT));
+    }
+
     #[test]
     fn the_opening_movie_is_a_scene() {
         let Some(dir) = game_dir() else { return };
