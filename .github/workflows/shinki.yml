@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [shinki]
   workflow_dispatch:
+    inputs:
+      apple:
+        description: Verify ARM64 macOS and iOS through the Intel Xcode SDK
+        type: boolean
+        default: false
 
 concurrency:
   group: vnrevival-${{ github.event.pull_request.number || github.run_id }}
@@ -16,10 +21,10 @@ permissions:
 
 jobs:
   check:
-    if: github.event_name != 'push'
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@c612e75901bfaba6ba1ab543f3eb254d337e7c32
+    if: github.event_name != 'push' && !inputs.apple
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@556cf2803f208d3401d52eed418ab91c7135a742
     with:
-      corekit-rev: c612e75901bfaba6ba1ab543f3eb254d337e7c32
+      corekit-rev: 556cf2803f208d3401d52eed418ab91c7135a742
       runner: windows-2022
       target: x86_64-pc-windows-msvc
       mode: standalone
@@ -28,6 +33,27 @@ jobs:
       producer: shinki-vnr-adapter
       attribution: .shinki/attribution.json
       about-config: .shinki/about.toml
+      upload: false
+
+  apple-check:
+    if: github.event_name == 'workflow_dispatch' && inputs.apple && github.ref == 'refs/heads/shinki'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, aarch64-apple-ios]
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@556cf2803f208d3401d52eed418ab91c7135a742
+    with:
+      corekit-rev: 556cf2803f208d3401d52eed418ab91c7135a742
+      runner: macos-15-intel
+      target: ${{ matrix.target }}
+      mode: ${{ endsWith(matrix.target, '-ios') && 'signed-input' || 'standalone' }}
+      platform-setup: true
+      archive-signed-input: ${{ endsWith(matrix.target, '-ios') }}
+      plugin-id: VNRevival
+      producer: shinki-vnr-adapter
+      attribution: .shinki/attribution.json
+      about-config: .shinki/about.toml
+      timeout-minutes: 330
       upload: false
 
   preflight:
@@ -83,7 +109,7 @@ jobs:
               if . == "x86_64-pc-windows-msvc" then "windows-2022"
               elif . == "x86_64-unknown-linux-gnu" or endswith("-linux-android") then "ubuntu-24.04"
               elif . == "x86_64-apple-darwin" then "macos-15-intel"
-              elif . == "aarch64-apple-darwin" or . == "aarch64-apple-ios" then "macos-15"
+              elif . == "aarch64-apple-darwin" or . == "aarch64-apple-ios" then "macos-15-intel"
               elif . == "aarch64-unknown-linux-ohos" then "windows-2025"
               else error("unrecognized target") end;
             {include: map({target: ., runner: runner,
@@ -99,9 +125,9 @@ jobs:
       max-parallel: 2
       fail-fast: false
       matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@c612e75901bfaba6ba1ab543f3eb254d337e7c32
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@556cf2803f208d3401d52eed418ab91c7135a742
     with:
-      corekit-rev: c612e75901bfaba6ba1ab543f3eb254d337e7c32
+      corekit-rev: 556cf2803f208d3401d52eed418ab91c7135a742
       runner: ${{ matrix.runner }}
       target: ${{ matrix.target }}
       mode: ${{ matrix.mobile && 'signed-input' || 'standalone' }}
@@ -119,9 +145,9 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@c612e75901bfaba6ba1ab543f3eb254d337e7c32
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@556cf2803f208d3401d52eed418ab91c7135a742
     with:
-      corekit-rev: c612e75901bfaba6ba1ab543f3eb254d337e7c32
+      corekit-rev: 556cf2803f208d3401d52eed418ab91c7135a742
       plugin-id: VNRevival
       attribution: ${{ needs.preflight.outputs.attribution }}
       targets: ${{ needs.preflight.outputs.targets }}
