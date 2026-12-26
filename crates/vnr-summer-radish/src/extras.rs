@@ -48,6 +48,8 @@ impl Files {
 /// A picture of the CG mode and whether it has been seen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shot {
+    /// The picture's name, without its suffix.
+    pub name: String,
     pub path: String,
     pub seen: bool,
 }
@@ -77,6 +79,7 @@ pub fn graphics(ini: &Profile, vm: &Machine) -> Vec<Vec<Shot>> {
                     };
                     Shot {
                         path: picture_path(Kind::Event, &picture),
+                        name: picture.name,
                         seen,
                     }
                 }));
@@ -146,31 +149,51 @@ pub fn scenes(ini: &Profile, vm: &Machine) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// Whose scene a script of the replay mode is, and its number, as written
-/// on its button.
+/// The scripts of the replay mode: whose scene each is and its number, as
+/// written on its button (the videos' buttons say ビデオ and a number, the
+/// harem's only ハーレム), and the event picture that stands for it. The
+/// original's buttons have no picture; this is one the scene shows (若葉's
+/// second and third scenes share their pictures and differ in the end).
+const SCENES: &[(&str, &str, &str, &str)] = &[
+    ("HREP_KGR1", "神楽", "SCENE 1", "EV_KG1a"),
+    ("HREP_KGR2", "神楽", "SCENE 2", "EV_KG3a"),
+    ("HREP_KGR3", "神楽", "SCENE 3", "EV_KG6"),
+    ("HREP_MAI1", "舞", "SCENE 1", "EV_MA3a"),
+    ("HREP_MAI2", "舞", "SCENE 2", "EV_MA5"),
+    ("HREP_YHK1", "踊子", "SCENE 1", "EV_YH3a"),
+    ("HREP_YHK2", "踊子", "SCENE 2", "EV_YH4a"),
+    ("HREP_YHK3", "踊子", "SCENE 3", "EV_YH5"),
+    ("HREP_WKB1", "若葉", "SCENE 1", "EV_WK1a"),
+    ("HREP_WKB2", "若葉", "SCENE 2", "EV_WK4a"),
+    ("HREP_WKB3", "若葉", "SCENE 3", "EV_WK4c"),
+    ("HREP_WKB6", "若葉", "SCENE 4", "EV_WK6"),
+    ("HREP_V1", "ビデオ", "1", "doujin01"),
+    ("HREP_V2", "ビデオ", "2", "doujin02"),
+    ("HREP_V3", "ビデオ", "3", "doujin03"),
+    ("HREP_V4", "ビデオ", "4", "doujin04"),
+    ("HREP_LDAY", "ハーレム", "", "ED_SYN"),
+    ("HREP_NTHI", "夏日", "SCENE 1", "EV_NA4"),
+    ("HREP_NTH2", "夏日", "SCENE 2", "EV_NA3"),
+];
+
+fn scene(
+    script: &str,
+) -> Option<&'static (&'static str, &'static str, &'static str, &'static str)> {
+    SCENES.iter().find(|s| s.0 == script)
+}
+
+/// Whose scene a script of the replay mode is, and its number.
 pub fn scene_title(script: &str) -> (&'static str, &'static str) {
-    match script {
-        "HREP_KGR1" => ("神楽", "SCENE 1"),
-        "HREP_KGR2" => ("神楽", "SCENE 2"),
-        "HREP_KGR3" => ("神楽", "SCENE 3"),
-        "HREP_MAI1" => ("舞", "SCENE 1"),
-        "HREP_MAI2" => ("舞", "SCENE 2"),
-        "HREP_YHK1" => ("踊子", "SCENE 1"),
-        "HREP_YHK2" => ("踊子", "SCENE 2"),
-        "HREP_YHK3" => ("踊子", "SCENE 3"),
-        "HREP_WKB1" => ("若葉", "SCENE 1"),
-        "HREP_WKB2" => ("若葉", "SCENE 2"),
-        "HREP_WKB3" => ("若葉", "SCENE 3"),
-        "HREP_WKB6" => ("若葉", "SCENE 4"),
-        "HREP_V1" => ("ビデオ", "ビデオ 1"),
-        "HREP_V2" => ("ビデオ", "ビデオ 2"),
-        "HREP_V3" => ("ビデオ", "ビデオ 3"),
-        "HREP_V4" => ("ビデオ", "ビデオ 4"),
-        "HREP_LDAY" => ("ハーレム", "ハーレム"),
-        "HREP_NTHI" => ("夏日", "SCENE 1"),
-        "HREP_NTH2" => ("夏日", "SCENE 2"),
-        _ => ("", ""),
-    }
+    scene(script).map_or(("", ""), |s| (s.1, s.2))
+}
+
+/// The picture that stands for a scene of the replay mode, with the hair
+/// and uniform the CG mode shows it with.
+pub fn scene_picture(script: &str, cg: &Profile, vm: &Machine) -> Option<String> {
+    let name = scene(script)?.3;
+    (graphics(cg, vm).into_iter().flatten())
+        .find(|shot| shot.name == name)
+        .map(|shot| shot.path)
 }
 
 /// The unlocked thumbnail of entry `index` of the CG mode.

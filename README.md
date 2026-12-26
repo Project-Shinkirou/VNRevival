@@ -102,7 +102,9 @@ Whatever the settings:
   symbols, which characters are voiced). ぷれじゃ〜ボックス is its own
   menus from the start, plays its music as MIDI or recorded as you
   choose, and keeps its quiz and typing game options as the original
-  keeps them.
+  keeps them. サマー・ラディッシュ・バケーション！！ keeps its own title, uniform
+  select, maps and CG, sound and replay modes, loads the original's saves,
+  and offers its voice and body hair switches per character.
 
 | Action | Mouse | Keyboard |
 |---|---|---|
@@ -153,6 +155,7 @@ one and how to make your own.
 | OverflowADV3 (`OF_ADV3.EXE`) | [Snow Radish Vacation](https://yamato6.github.io/VNRevival-web/games/snow-radish/) (Overflow, 2001) | Playable from start to finish on its original scripts, with the original's own screens: the title, the uniform select, the map with its clock, the message window, choices and history, the falling snow of the opening and the staff roll. Its transitions are drawn as the original's CPU module draws them (dissolves, mosaic, slides, figures walking in). Scene replay offers the scenes the original saved for itself, plus the opening and the ending. Automated tests play a published walkthrough to 神楽's happy ending and the two endings that branch from it, checking the map's clock at every visit, and replay every scene to its end. |
 | Overflow MainSystem (`MainSystem.exe`) | [妹でいこう！](https://yamato6.github.io/VNRevival-web/games/imouto-de-ikou/) (Overflow, 2002) | Playable from start to finish on its original scripts, with the original's own title (the logo, the cover and its menu with the extras), message window with its buttons and turning orbs, name plates, choices, its backlog, manga symbols, mouths moving with the voice, every transition (fades, cross-fades and mask wipes), the opening movie and the staff roll. Every command the scripts use is implemented and checked against the original program, and the gallery, music room and scene replay follow the original's own tables. Automated tests play two published walkthroughs to every heroine's ending through the staff roll, in the order the routes open, and replay every scene to its end. |
 | OverflowADV2 build 201 (`pleasure.exe`) | [ぷれじゃ〜ボックス](https://yamato6.github.io/VNRevival-web/games/pleasure-box/) (Overflow, 2001) | Playable from start to finish on its original scripts, with the original's own screens: the start menu with its two hosts, the message and choice windows of every style, the quiz (クイズDEぽんぽん) and the typing game (ピュアチャッター) with their opponents, lessons, options and score sheets, the Pure Mail side story with its title, the after-stories' switches, the staff room, the oden stall, its history and the staff roll. VNRevival adds a scene list of its own: every episode, opponent and day that shows an event picture. Every engine function the scripts use is implemented and checked against the original program; the typing game reads the keys by their place on a Japanese keyboard, as the original does, for romaji or kana input. Automated tests reach every ending of the side story, beat every opponent of both games, open every after-story, show every message the scripts can reach and replay every scene to its end. |
+| Overflow MainSystem with XML scripts (`SummerRadish.exe`) | [サマー・ラディッシュ・バケーション！！](https://yamato6.github.io/VNRevival-web/games/summer-radish/) Ver1.1 (Overflow, 2004) | Playable from start to finish on its original scripts, with the original's own screens: the title with its two pages, the uniform select, the maps of the day, the night and the shop with the faces of who is where, the message window with its buttons and name plates, choices, mouths moving with the voice, every wipe, the opening movie, the staff roll and the CG, sound and replay modes. Its saves keep the original's format: the original's own saves can be loaded, what was read and unlocked in the original counts, and the game can go back to the previous choice or on from any line of the history. With the original fonts each character speaks in their own. Every function the scripts call is implemented and checked against the original program. Automated tests play a published walkthrough, plus a route of their own to the twins' ending, to all eight endings, opening every scene and picture, and replay every scene to its end. |
 
 More engines are planned. If you would like a game supported, open a
 [game request](https://github.com/Yamato6/VNRevival/issues/new/choose).
@@ -171,7 +174,8 @@ More engines are planned. If you would like a game supported, open a
    Vacation, the one with `OF_ADV3.EXE`, `OF_ADV3.INI` and `PACK`; for
    妹でいこう！, the one with `MainSystem.exe`, `GAME.INI` and the `pack`
    and `module` folders; for ぷれじゃ〜ボックス, the one with `pleasure.exe`,
-   `OF_ADV21.INI` and `pack`).
+   `OF_ADV21.INI` and `pack`; for サマー・ラディッシュ・バケーション！！, the
+   one with `SummerRadish.exe` and the `PACK` and `module` folders).
 3. Click the game to play.
 
 The packages are not signed by Microsoft or notarised by Apple, so the

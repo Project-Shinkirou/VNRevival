@@ -389,6 +389,8 @@ impl Shell {
                 _ => {
                     let scene = &ex.scenes[i];
                     format!("{}  {}", scene.group, scene.title)
+                        .trim_end()
+                        .to_string()
                 }
             };
             let caption = ui::fit(&mut self.font, &caption, ui::SMALL_SIZE, THUMB_W as f32);

@@ -2142,6 +2142,12 @@ impl Session for Game {
             })
             .collect()
     }
+
+    fn scene_thumbnail(&mut self, index: usize) -> Option<Arc<Sprite>> {
+        let scenes = extras::scenes(&self.files.replay, &self.vm);
+        let path = extras::scene_picture(&scenes.get(index)?.0, &self.files.cg, &self.vm)?;
+        self.assets.sprite(&path)
+    }
 }
 
 #[cfg(test)]

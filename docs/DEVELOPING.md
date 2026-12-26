@@ -107,7 +107,10 @@ route of a second walkthrough to its ending; 果てしなく青い has a
 `routes_of_the_walkthrough` of its own, and so has Snow Radish
 Vacation, whose tests save the uniform select, the title, a choice, the
 map, every scene of the replay list, the opening, the staff roll and its
-history). `TCD3_ROUTE` and `ADV3_ROUTE` name the one route to play.
+history; サマー・ラディッシュ・バケーション！！ has one as well, and
+`summer_radish_interface_tour`, while its own tests save the prologue to
+`SUMMER_RADISH_SHOTS`). `TCD3_ROUTE` and `ADV3_ROUTE` name the one route
+to play.
 `each_game_is_claimed_by_one_backend`
 checks that every installed game is recognised by its own backend only.
 
@@ -761,6 +764,94 @@ scene of the extras to its end and checks that it shows its picture and
 leaves the flags as they were. The session's tests check the
 screens, windows, transitions, saves, translations and history, and
 `pbox_interface_tour` (in `vnrevival`) shoots the interface.
+
+## サマー・ラディッシュ・バケーション！！: what is implemented
+
+サマー・ラディッシュ・バケーション！！ Ver1.1 runs on a later MainSystem than
+妹でいこう！: the packs, pictures and INI files are read the same way, but
+the scripts are XML, run by `SCRIPT.mod`, and the functions they call are
+registered by `.sdll` modules (`Graphic`, `Message`, `Engine`,
+`EasyTitle`, `EasyOmakeMode`, `NameEntry` and the game's own
+`SummerRadish.sdll`). VNTools-rs's `overflow-mainsystem` reads the XML
+scripts, the UTF-16 profiles and the saves, and its `FORMATS.md`
+documents every function with the modules' addresses.
+`vnr-summer-radish` uses `vnr-mainsystem` as a library for the packs, the
+message pen, the mask wipes and the mouths (D24), and runs the scripts on
+a machine of its own (`vm.rs`: values, `GLOBAL`, `GSCRIPT` and `LOCAL`
+variables, calls and jumps between files) at 800 × 600.
+
+Implemented: all 28 functions the scripts call. The scene of
+`Graphic.sdll`: backgrounds, event pictures with the hair and uniform
+suffixes, characters in their places and the added pictures by slot,
+`WIPE` with its colour and mask wipes, the mouths of `LOADADDCHAR` moved
+by the voice. The message window, name plates, choices, the window's
+buttons (quick save among them) and its marks, as `MESSAGE.INI` lays
+them out for `Message.sdll`. Music with its intro before the loop, sound
+effects and voices, with each character's voice switch. The title of
+`EASYTITLE.INI` with its two pages, the warning, the logo of the last
+ending and the opening movie (`summer_op.mpg`, MPEG-1). The hero's names
+(`NAMEENTRY`, `SETDEFAULTNAME`, written into the text by
+`ExpandPlayerNames`). The uniform select, the three maps with the faces
+of who is where, the shop pictures of `BYTEVIEW` and `TOPLADY`, from
+the tables of `SummerRadish.sdll`. The CG, sound and replay modes of
+`EasyOmakeMode` from `CGMODE.INI`, `SOUNDMODE.INI` and `REPLAYMODE.INI`,
+the last running each scene nested as the original does, with its locals
+and history put back afterwards. The staff roll, which is the plain
+pictures and waits of `ENDING`.
+
+The game is recorded as `SCRIPT.mod` records it: a list of steps with
+checkpoints. A save is that list in the bytes of a
+`LOCALnnnn.DAT`, and loading runs the scripts again from the last
+checkpoint without showing anything (D25), which also brings back the
+history. The same steps give *Previous choice* and going on from a line
+of the history (D33). `GLOBAL.DAT` (the globals, the messages read and the
+choices taken) keeps the original's format and is copied from its `SAVE`
+folder the first time (D31); the original's own `LOCALnnnn.DAT` saves are
+listed on the load screen and can be loaded, never written. The voice and
+hair switches of each character start from `CONFIG.INI` and the
+original's `SAVE\SMRADISH.INI` and are kept in `options.json`; with the
+original fonts, each character speaks in their own (D34). Translations
+are PO files keyed by the number of each `STR` constant, exported by
+`vntools mainsystem text`.
+
+Every function has been checked against its handler in the modules. The
+known differences are deliberate:
+
+- VNRevival's pause menu in place of the original's right-click menu
+  (`PopupMenu.sdll`), and VNRevival's save, load and settings screens in
+  place of the original's Windows dialogs (D30). The CG mode's pictures
+  and a uniform being looked at still leave with the right button.
+- A text longer than the window waits for a click and goes on on the next
+  page, where the original scrolls it up (D26); at the default look only
+  one message is that long.
+- The window is opaque and the text has no shadow by default, as the
+  original; the window opacity setting can only make it lighter (D27).
+- The opening movie fills the screen in a window too, and the names are
+  asked for on the interface's options screen in place of the Windows
+  dialog; they can also be changed during a game (D28, D32).
+- Going on from a line of the history does not ask first, since it is a
+  button of its own on the line (D33).
+- The interface's scene list shows a picture of each scene (one it shows,
+  from a table in `extras.rs`): the original's replay mode has only
+  buttons with their names.
+- 93 voices that six scripts ask for are not in the game; nothing plays
+  in their place.
+
+The behaviour comes from reading the program, not from traces of the
+original running; a difference found by playing both side by side is
+a bug.
+
+`routes_of_the_walkthrough` (`src/game/tests.rs`) plays the routes of
+`tests/data/routes.txt`, a published walkthrough of 12 routes plus one
+for 理奈 and 理央's ending, which the walkthrough lacks, each on a new
+game in a thread of its own. Together they reach endings 0 to 7, open
+all 19 scenes and every picture of the CG mode, and check who the map
+shows at each visit. `every_scene_plays_to_its_end`,
+`the_gallery_and_the_music_are_complete`, `the_staff_roll_plays`,
+`saves_and_loads`, `the_player_goes_back`, `original_saves_open` and
+`plays_a_translation` check the rest; `vm/tests.rs` plays 60 whole games
+and replays a save from any step.
+`summer_radish_interface_tour` (in `vnrevival`) shoots the interface.
 
 ## Working on VNTools-rs at the same time
 

@@ -1438,8 +1438,21 @@ fn every_scene_plays_to_its_end() {
     let scenes = game.scenes();
     assert_eq!(scenes.len(), 19);
     assert!(game.start(Start::Scene("PRORO".into())).is_err());
+    let mut pictures = BTreeSet::new();
+    for (i, scene) in scenes.iter().enumerate() {
+        let picture = extras::scene_picture(&scene.id, &game.files.cg, &game.vm).unwrap();
+        assert!(pictures.insert(picture), "{}", scene.id);
+        let thumbnail = game.scene_thumbnail(i).unwrap();
+        assert_eq!(
+            (thumbnail.width, thumbnail.height),
+            (stage::WIDTH, stage::HEIGHT)
+        );
+    }
+    assert!(game.scene_thumbnail(19).is_none());
     for scene in scenes {
-        assert!(!scene.title.is_empty() && !scene.group.is_empty());
+        // Only the harem's button has no number.
+        assert!(!scene.group.is_empty());
+        assert_eq!(scene.title.is_empty(), scene.id == "HREP_LDAY");
         assert!(!scene.unlocked, "{}", scene.id);
         for seed in 0..3 {
             game.start(Start::Scene(scene.id.clone())).unwrap();

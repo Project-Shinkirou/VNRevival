@@ -94,7 +94,8 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] Translations
 - [x] Every ending reached headless from a walkthrough, with every scene and picture opened;
   interface tour
-- [ ] Manual, developer notes and the supported games table
+- [x] A picture for each scene of the interface's scene list
+- [x] Manual, developer notes and the supported games table
 
 ## Player
 

@@ -8,7 +8,8 @@ Supported today: **Pure Mail** (Overflow, 2001), the DVD edition,
 **Large PonPon** (らーじPonPon, Overflow, 1999),
 **果てしなく青い、この空の下で…。[完全版]** (TOPCAT),
 **Snow Radish Vacation** (Overflow, 2001), **妹でいこう！** (Overflow,
-2002) and **ぷれじゃ〜ボックス** (Overflow, 2001).
+2002), **ぷれじゃ〜ボックス** (Overflow, 2001) and **サマー・ラディッシュ・
+バケーション！！** Ver1.1 (Summer Radish Vacation!!, Overflow, 2004).
 
 * [Starting VNRevival](#starting-vnrevival)
 * [The library](#the-library)
@@ -16,6 +17,7 @@ Supported today: **Pure Mail** (Overflow, 2001), the DVD edition,
 * [Playing](#playing)
 * [Bookmarks and seasons](#bookmarks-and-seasons)
 * [The map of Snow Radish Vacation](#the-map-of-snow-radish-vacation)
+* [Uniforms, map and job of Summer Radish Vacation!!](#uniforms-map-and-job-of-summer-radish-vacation)
 * [The quiz and the typing game](#the-quiz-and-the-typing-game)
 * [The hero's name](#the-heros-name)
 * [Translations](#translations)
@@ -72,7 +74,9 @@ with a picture from the game and when you last played it.
   Vacation, the one with `OF_ADV3.EXE`, `OF_ADV3.INI` and the `PACK`
   folder; for 妹でいこう！, the one with `MainSystem.exe`, `GAME.INI` and
   the `pack` and `module` folders; for ぷれじゃ〜ボックス, the one with
-  `pleasure.exe`, `OF_ADV21.INI` and the `pack` folder. When VNRevival
+  `pleasure.exe`, `OF_ADV21.INI` and the `pack` folder; for サマー・
+  ラディッシュ・バケーション！！, the one with `SummerRadish.exe`,
+  `PROPERTY.CNF` and the `PACK` and `module` folders. When VNRevival
   recognises it, the game's name appears at the bottom; click **Use this folder**. The drives are listed
   on the left (Windows); `..` goes up one folder.
 * Click a game to play it.
@@ -118,6 +122,14 @@ menu. つづきから opens VNRevival's load screen once there is a save,
 have finished the game (or with *Unlock this game's extras*), leads to
 VNRevival's gallery, music room and scenes. After the staff roll the
 game goes back to the logo.
+
+サマー・ラディッシュ・バケーション！！'s own title starts as the original's:
+a warning the very first time, then the logo, said by the heroine of the
+last ending you reached. START asks for the hero's name and the uniform
+and starts the game; LOAD, once there is a save, opens VNRevival's load
+screen, and CONFIG its settings. Once you have reached an ending, a
+button leads to a second page with the original's own CG, sound and
+replay modes. A right click leaves a picture of the CG mode.
 
 ぷれじゃ〜ボックス has no title screen of its own: the game itself is a
 menu. *New game* (or *At start* set to the game's title) starts it as
@@ -210,6 +222,26 @@ screen) and quit. Its look changes once you have finished the game,
 as in the original. The opening, falling snow over the logo, plays
 before it; it is also the first entry of the scene list.
 
+## Uniforms, map and job of Summer Radish Vacation!!
+
+サマー・ラディッシュ・バケーション！！ is a summer holiday working at a
+diner by the sea. A new game opens with the **uniform select**: point at
+one of the three uniforms (or move with the arrow keys) to see it, click
+to see it whole, and click again to be asked whether it is the one; a
+right click goes back to the three.
+
+Each day goes through the **map**: by day the dormitory, the diner, the
+station, the road and the beach; at night also the lobby and the
+heroines' rooms. A heroine's face on a place shows that she is there. Click a place,
+or move with the arrow keys and press Enter, to go there. On work days a
+third map is the **shop**, where you pick the part of the diner to work
+in; its picture shows for two seconds, or until you click.
+
+The original's right-click menu is replaced by VNRevival's pause menu,
+which has nearly the same entries. In a scene started from the
+original's replay mode, it also has *Scene list*, which goes back to that
+mode.
+
 ## The quiz and the typing game
 
 ぷれじゃ〜ボックス's two games are played on the original's own screens.
@@ -273,6 +305,14 @@ stories have begun.
 There are more options than fit at once: the mouse wheel scrolls the
 list, and the arrow keys move through it. They are in *Settings → Game*
 as well.
+
+**サマー・ラディッシュ・バケーション！！** asks for the family and given name
+(間 瞬 by default) and their readings (はざま, しゅん), at the same point
+as the original's dialog. The voices say the hero's name only while both
+readings are the original ones. The names you typed last are offered
+again at the next new game, as in the original. Unlike the original, you
+can also change them during a game in *Settings → Game*: the hero is
+called by the new names from then on, also in that game's saves.
 
 ## Translations
 
@@ -415,6 +455,20 @@ letter). In `mod.json`, `names` can give the hero's `surname` and
 `given` name (古谷 奨), and under `pure_mail` the names of the Pure
 Mail side story, as for Pure Mail above.
 
+For **サマー・ラディッシュ・バケーション！！** the mods folder is
+`mods/summer-radish/`, and the PO files come from its script pack:
+
+```
+vntools mainsystem text export "<game>/PACK/SCRIPT.cmp" --output text --lang es
+vntools mainsystem text check "<game>/PACK/SCRIPT.cmp" text
+```
+
+They hold the messages and the choices; the speakers' names are
+pictures. The hero's names are written in the messages as `*0` (surname)
+and `*1` (given name): keep them where the name goes. In `mod.json`,
+`names` can give the hero's `surname` and `given` name; they are shown in
+place of the default ones, and the voices still say his name.
+
 ## Saving and loading
 
 Each game has **10 slots**. You can save whenever the game is waiting
@@ -428,6 +482,9 @@ saves cannot be used by the original. The exception is サマー・
 ラディッシュ・バケーション！！: when the game's folder has saves of the
 original, the load screen has an *Original's saves* button that lists
 them. They are only read; save in one of the slots to keep your progress.
+Its pause menu also has *Previous choice*, which goes back to the last
+choice you made after asking, and its quick save button on the message
+window saves to the quick slot, which the load list shows first.
 
 ぷれじゃ〜ボックス can only be saved in its stories, as the original:
 not on its menus, in the quiz or in the typing game. The side story's
@@ -542,6 +599,15 @@ once when you have finished the game, as in the original. Some routes
 only open after others: ユマ's, for instance, once 麻由夏's, 秋帆's,
 春瑠's and 冬乃's endings have been seen.
 
+For サマー・ラディッシュ・バケーション！！ VNRevival reads `SAVE\GLOBAL.DAT`
+the first time and keeps its own copy in the same format, so what you
+have read, the pictures you have seen and the endings you have reached in
+the original count too. Its gallery, music room and scene list are the
+original's own CG, sound and replay modes, with the same pictures,
+tracks and scenes, which open in both at the same time; all the tracks
+open together once you have reached an ending, as in the original. The
+scenes are named as on the original's buttons, by heroine.
+
 For ぷれじゃ〜ボックス VNRevival reads `SAVE\SAVEFL99.SAV`, and, while
 they belong to the same scripts (as the original checks), what you
 have read (`SAVE\SAVERD99.SAV`) and picked at choices
@@ -632,7 +698,11 @@ and which characters are voiced; they start as the game's `GAME.INI`
 has them) and the translation; for ぷれじゃ〜ボックス, the music (MIDI or
 recorded; it starts as the game's `OF_ADV21.INI` has it, and tracks
 with no MIDI version always play recorded) and the translation; for
-果てしなく青い and Snow Radish Vacation, the translation.
+サマー・ラディッシュ・バケーション！！, the hero's names, the switches of the
+original's settings (which characters are voiced, and the pictures with
+or without body hair, per heroine; they start as the game's `CONFIG.INI`
+and the original's `SAVE\SMRADISH.INI` have them) and the translation;
+for 果てしなく青い and Snow Radish Vacation, the translation.
 
 ## Fonts
 
@@ -641,6 +711,10 @@ font that is easy to read. You can choose among the Japanese fonts that
 are installed: Noto Sans JP, Noto Serif JP, BIZ UDPGothic, BIZ
 UDPMincho, Yu Gothic and Meiryo. **Original** uses the fonts the game was
 made for (ＭＳ Ｐゴシック and ＭＳ Ｐ明朝) or the closest ones installed.
+In サマー・ラディッシュ・バケーション！！ *Original* also gives each character
+the original's font: the heroines speak in bold ＭＳ Ｐ明朝, the others in
+ＭＳ Ｐゴシック. With any other font everyone uses that font, and the
+heroines' lines stay bold.
 
 Noto Sans JP comes with VNRevival (in the `fonts` folder of the
 download), so it is always there. The others can be installed for free:
@@ -703,7 +777,8 @@ below it. For Pure Mail it must have `PMAIL.EXE`, `OF_ADV2.INI` and
 `DATA*.TCD` files it lists; for Snow Radish Vacation, `OF_ADV3.EXE` or
 `OF_ADV3.INI` and `PACK\SCRIPT.DAT`; for 妹でいこう！, `MainSystem.exe`
 and `pack\SCRIPT.cmp`; for ぷれじゃ〜ボックス, `OF_ADV21.INI` and
-`pack\SCRIPT.DAT`.
+`pack\SCRIPT.DAT`; for サマー・ラディッシュ・バケーション！！, `PROPERTY.CNF`
+and `module\SCRIPT.mod`.
 
 **There is no sound.** VNRevival still runs without a sound device. Check
 the volumes in *Settings → Sound* and that the system has an output
