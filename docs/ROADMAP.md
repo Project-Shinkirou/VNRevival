@@ -92,7 +92,8 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] Saves, globals kept across playthroughs (the first time, the original's), settings
 - [x] The original program's own saves can be loaded
 - [x] Translations
-- [ ] Every ending reached headless; interface tour
+- [x] Every ending reached headless from a walkthrough, with every scene and picture opened;
+  interface tour
 - [ ] Manual, developer notes and the supported games table
 
 ## Player

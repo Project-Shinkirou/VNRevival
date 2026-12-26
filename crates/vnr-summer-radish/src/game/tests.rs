@@ -1788,3 +1788,176 @@ fn plays_a_translation() {
     let _ = std::fs::remove_dir_all(mods);
     let _ = std::fs::remove_dir_all(saves);
 }
+
+/// A route of `tests/data/routes.txt`.
+#[derive(Debug, Default)]
+struct Route {
+    name: String,
+    /// The number the ending leaves for the logo.
+    ending: Option<i32>,
+    /// The scenes it opens in the replay mode.
+    scenes: Vec<String>,
+    steps: Vec<Step>,
+}
+
+#[derive(Debug)]
+enum Step {
+    Choice(String),
+    /// A place of a map, and who stands there.
+    Place(String, String),
+}
+
+fn routes() -> Vec<Route> {
+    let text = include_str!("../../tests/data/routes.txt");
+    let mut routes: Vec<Route> = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+        if word == "route" {
+            routes.push(Route {
+                name: rest.to_string(),
+                ..Route::default()
+            });
+            continue;
+        }
+        let route = routes.last_mut().expect("a line before the first route");
+        match word {
+            "ending" => route.ending = Some(rest.parse().unwrap()),
+            "scenes" => route.scenes = rest.split(' ').map(str::to_string).collect(),
+            "@" => {
+                let (place, who) = rest.split_once(' ').unwrap_or((rest, ""));
+                (route.steps).push(Step::Place(place.to_string(), who.to_string()));
+            }
+            _ => route.steps.push(Step::Choice(line.to_string())),
+        }
+    }
+    routes
+}
+
+/// Who a `CHAR_<place>` puts there.
+fn who(n: i32) -> &'static str {
+    match n {
+        2 => "止",
+        3 => "神楽",
+        4 => "踊子",
+        5 => "舞",
+        6 => "若葉",
+        8 => "理奈・理央",
+        14 => "夏日",
+        _ => "",
+    }
+}
+
+/// Plays a route with skip held, making its choices. Returns the number of
+/// its ending, or none if the choices are over before one.
+fn play_route(game: &mut Game, route: &Route) -> Result<Option<i32>, String> {
+    game.player.skip_unread = true;
+    game.start(Start::NewGame).unwrap();
+    let mut steps = route.steps.iter();
+    let mut made = 0;
+    for _ in 0..2_000_000u64 {
+        game.frame += 1;
+        game.skipping = true;
+        let place = |game: &Game| format!("step {made}, in {}", game.script());
+        match &game.mode {
+            Mode::Choice { items, .. } => {
+                let texts: Vec<&str> = items.iter().map(|i| i.text.as_str()).collect();
+                let i = match steps.next() {
+                    None if route.ending.is_none() => return Ok(None),
+                    Some(Step::Choice(wanted)) => texts.iter().position(|t| t == wanted),
+                    _ => None,
+                };
+                let Some(i) = i else {
+                    let wanted = &route.steps.get(made);
+                    return Err(format!("{}: {wanted:?} in {texts:?}", place(game)));
+                };
+                game.pick(i);
+                made += 1;
+            }
+            Mode::Screen if !game.screen.as_ref().unwrap().is_map() => take(game, 0),
+            Mode::Screen => {
+                let screen = game.screen.as_ref().unwrap();
+                let at = |n: i32| {
+                    let name = PLACES[n as usize];
+                    (name, who(game.vm.local_int(&format!("CHAR_{name}"))))
+                };
+                let places: Vec<_> = screen.answers().iter().map(|a| at(a.0)).collect();
+                let i = match steps.next() {
+                    None if route.ending.is_none() => return Ok(None),
+                    Some(Step::Place(place, who)) => places
+                        .iter()
+                        .position(|p| p == &(place.as_str(), who.as_str())),
+                    _ => None,
+                };
+                let Some(i) = i else {
+                    let wanted = &route.steps.get(made);
+                    return Err(format!("{}: {wanted:?} in {places:?}", place(game)));
+                };
+                take(game, i);
+                made += 1;
+            }
+            Mode::Names => {
+                game.event = None;
+                game.dismissed();
+            }
+            Mode::Ended => {
+                game.event = None;
+                if made != route.steps.len() {
+                    return Err(format!("ended after {made} of {}", route.steps.len()));
+                }
+                return Ok(Some(game.vm.local_int(NEXT_LOGO)));
+            }
+            _ => {}
+        }
+        game.tick();
+        game.run();
+    }
+    Err(format!("no end at step {made}, in {}", game.script()))
+}
+
+/// Every ending is reached, and together the routes open every scene and
+/// every picture. Each is a game of its own, so they are played at once.
+#[test]
+fn routes_of_the_walkthrough() {
+    if game_dir().is_none() {
+        return;
+    }
+    let routes = routes();
+    let mut endings = BTreeSet::new();
+    let mut opened = BTreeSet::new();
+    let mut shots: Vec<Vec<bool>> = Vec::new();
+    std::thread::scope(|s| {
+        let runs: Vec<_> = (routes.iter())
+            .map(|route| {
+                s.spawn(move || {
+                    let mut game = open().unwrap();
+                    let end = play_route(&mut game, route);
+                    let scenes: BTreeSet<_> = (game.scenes().into_iter())
+                        .filter(|s| s.unlocked)
+                        .map(|s| s.id)
+                        .collect();
+                    let shots: Vec<_> = game.gallery().into_iter().map(|e| e.variants).collect();
+                    (end, scenes, shots)
+                })
+            })
+            .collect();
+        for (route, run) in routes.iter().zip(runs) {
+            let name = &route.name;
+            let (end, scenes, seen) = run.join().unwrap();
+            assert_eq!(end, Ok(route.ending), "{name}");
+            assert_eq!(scenes, route.scenes.iter().cloned().collect(), "{name}");
+            endings.extend(route.ending);
+            opened.extend(scenes);
+            shots.resize(seen.len(), Vec::new());
+            for (all, seen) in shots.iter_mut().zip(seen) {
+                all.resize(seen.len(), false);
+                all.iter_mut().zip(seen).for_each(|(a, s)| *a |= s);
+            }
+        }
+    });
+    assert_eq!(endings, (0..8).collect());
+    assert_eq!(opened.len(), 19);
+    assert!(shots.iter().flatten().all(|&s| s), "{shots:?}");
+}
