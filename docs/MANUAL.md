@@ -7,8 +7,9 @@ game: you need the game installed (or copied) on your computer first.
 Supported today: **Pure Mail** (Overflow, 2001), the DVD edition,
 **Large PonPon** (らーじPonPon, Overflow, 1999),
 **果てしなく青い、この空の下で…。[完全版]** (TOPCAT),
-**Snow Radish Vacation** (Overflow, 2001) and **妹でいこう！** (Overflow,
-2002).
+**Snow Radish Vacation** (Overflow, 2001), **妹でいこう！** (Overflow,
+2002), **ぷれじゃ〜ボックス** (Overflow, 2001) and **サマー・ラディッシュ・
+バケーション！！** Ver1.1 (Summer Radish Vacation!!, Overflow, 2004).
 
 * [Starting VNRevival](#starting-vnrevival)
 * [The library](#the-library)
@@ -16,6 +17,8 @@ Supported today: **Pure Mail** (Overflow, 2001), the DVD edition,
 * [Playing](#playing)
 * [Bookmarks and seasons](#bookmarks-and-seasons)
 * [The map of Snow Radish Vacation](#the-map-of-snow-radish-vacation)
+* [Uniforms, map and job of Summer Radish Vacation!!](#uniforms-map-and-job-of-summer-radish-vacation)
+* [The quiz and the typing game](#the-quiz-and-the-typing-game)
 * [The hero's name](#the-heros-name)
 * [Translations](#translations)
 * [Saving and loading](#saving-and-loading)
@@ -61,7 +64,9 @@ switches between a window and full screen.
 ## The library
 
 The library shows the games you have added, the last played first, each
-with a picture from the game and when you last played it.
+with a picture from the game and when you last played it. A game
+added before VNRevival could show its picture gets it the next time the
+library opens.
 
 * **Add game…** opens a folder browser. Go to the folder where the game
   is installed: for Pure Mail, the one with `PMAIL.EXE`, `OF_ADV2.INI`
@@ -70,13 +75,16 @@ with a picture from the game and when you last played it.
   `AO_VO.exe`, `AO_VO.TSD` and the `DATA*.TCD` files; for Snow Radish
   Vacation, the one with `OF_ADV3.EXE`, `OF_ADV3.INI` and the `PACK`
   folder; for 妹でいこう！, the one with `MainSystem.exe`, `GAME.INI` and
-  the `pack` and `module` folders. When VNRevival recognises it, the
-  game's name
-  appears at the bottom; click **Use this folder**. The drives are listed
+  the `pack` and `module` folders; for ぷれじゃ〜ボックス, the one with
+  `pleasure.exe`, `OF_ADV21.INI` and the `pack` folder; for サマー・
+  ラディッシュ・バケーション！！, the one with `SummerRadish.exe`,
+  `PROPERTY.CNF` and the `PACK` and `module` folders. When VNRevival
+  recognises it, the game's name appears at the bottom; click **Use this folder**. The drives are listed
   on the left (Windows); `..` goes up one folder.
 * Click a game to play it.
 * The **×** on a game takes it out of the library. Its files and your
   saves are not touched.
+* **About** shows VNRevival's version, author, license and website.
 * **Settings** opens the [settings](#settings); **Quit** closes
   VNRevival.
 
@@ -89,13 +97,22 @@ Every game opens on VNRevival's main menu:
 * **Extras**: the CG gallery, the music room and scene replay.
 * **Settings**.
 * **Change game** goes back to the library.
+* **About**: VNRevival's version, author, license and website.
 * **Quit**.
 
 If you prefer the game's own title screen, set *System → At start* to
 the game's title. Its buttons then work as in the original: "Load"
 appears once there is a save and opens VNRevival's load screen, and
 "Extra" appears once the original would show it (or with *Unlock this
-game's extras*) and opens VNRevival's extras. The title has several styles,
+game's extras*) and opens the game's own extras menu. Its 回想 MODE
+shows the scenes by heroine, twelve a page, with a tab for each (Page Up
+and Page Down change tab); at the end of a scene you come back to it,
+and *Scene list* in the pause menu leaves one early. Its CG MODE shows
+the pictures the same way, with how many of each one's versions you
+have seen; pick one to see them, clicking or pressing a key for the
+next. Its MUSIC MODE plays any track: click a title to pick it and
+again to play it, or use the player (Up and Down pick, Enter plays and
+pauses, Space stops, Tab turns repeat on and off). Escape or a right click goes back, as in the original. The title has several styles,
 one per heroine: the game shows the one of the last ending you saw, and
 the arrows in the bottom right corner (or Left and Right) change it.
 You can pick the first style, the game's own and those of the heroines
@@ -104,19 +121,47 @@ extras*.
 
 With the game's own title, *Main menu* in the pause menu goes back to
 that title, and the title's own Exit goes back to the library (so does
-*Change game* in the pause menu). In Large PonPon *Unlock this game's
-extras* also opens おまけ on the title, and the original's CG, music and H
-scenes screens show everything. Snow Radish Vacation's title has no
+*Change game* in the pause menu). In Large PonPon おまけ, which appears
+once you have finished the game (or with *Unlock this game's extras*),
+leads to the game's own CG, music and H modes. The CG mode shows the
+pictures twenty a page (click one to see it full screen, click again for
+the next version of it; 自動再生 shows them all, four seconds each, until
+a click); the music mode plays the track you pick; the H mode replays
+the scenes (at the end of one you come back to the list; *Scene list*
+in the pause menu leaves it early). VNRevival's extras, in its menu,
+list the same pictures, tracks and scenes. Snow Radish Vacation's title has no
 extras button in the original: open the pause menu over it and choose
 *Extras*.
 
 妹でいこう！'s own title starts, as the original, with the Overflow logo
 (a click shortens it) and the cover; a click on the cover shows the
 menu. つづきから opens VNRevival's load screen once there is a save,
-おぷしょん VNRevival's settings, and おたのしみ, which appears once you
+おぷしょん the game's own option screen, and おたのしみ, which appears once you
 have finished the game (or with *Unlock this game's extras*), leads to
-VNRevival's gallery, music room and scenes. After the staff roll the
+the game's own CG, sound and recollection modes. The CG mode shows the
+pictures twelve a page (click one to see it full screen, click again to
+go back); the sound mode plays the track you pick with ▶ and stops it
+with ■; the recollection mode has a button for each heroine whose ending
+you have seen, and replays her scenes (at the end of one you come back
+to it; *Scene list* in the pause menu leaves it early). EXIT, a right
+click or Escape goes back to the title. VNRevival's extras, in its menu,
+list the same pictures, tracks and scenes. After the staff roll the
 game goes back to the logo.
+
+サマー・ラディッシュ・バケーション！！'s own title starts as the original's:
+a warning the very first time, then the logo, said by the heroine of the
+last ending you reached. START asks for the hero's name and the uniform
+and starts the game; LOAD, once there is a save, opens VNRevival's load
+screen, and CONFIG its settings. Once you have reached an ending, a
+button leads to a second page with the original's own CG, sound and
+replay modes. A right click leaves a picture of the CG mode.
+
+ぷれじゃ〜ボックス has no title screen of its own: the game itself is a
+menu. *New game* (or *At start* set to the game's title) starts it as
+the original does, with the greeting of its two hosts, and then its
+start menu: the quiz, the typing game, the Pure Mail side story, the
+after-stories once they open, the staff room and the others. Each
+part comes back to that menu.
 
 ## Playing
 
@@ -140,7 +185,9 @@ voice to end. A choice always waits for you.
 
 The **pause menu** has: back to the game, save, load, history, auto mode,
 settings, extras (over the game's own title only), main menu, change
-game and quit. Escape or a right click closes any screen.
+game and quit. In サマー・ラディッシュ・バケーション！！ it also has the
+previous choice, which takes you back to the last choice you made, after
+asking. Escape or a right click closes any screen.
 
 In **果てしなく青い** the row of buttons under the message window works
 as in the original: save, load, quick save, quick load, system (the
@@ -152,9 +199,14 @@ already finished once.
 
 In **妹でいこう！** the tabs above the message window work as in the
 original: BACKLOG opens the original's backlog, SKIP turns skipping on and off,
-AUTO MODE turns auto mode on and off, OPTION opens the settings, and the
-round button at the top right hides the window until the next click. The
-orb at the bottom right turns while the game waits for you.
+AUTO MODE turns auto mode on and off, OPTION opens the game's own option
+screen, and the round button at the top right hides the window until the
+next click. The orb at the bottom right turns while the game waits for you.
+
+The game's option screen sets the volumes, the text speed, the speed of
+the transitions, the wait of auto mode and full screen; the same settings
+change in VNRevival's *Settings*, and 詳細設定画面へ opens them. EXIT, a
+right click or Escape goes back.
 
 ## Bookmarks and seasons
 
@@ -173,7 +225,13 @@ bookmark you used last; 戻る goes back to the menu, and so does the end
 of winter. With *System → At start* set to the game's title, the
 original title comes first: click a bookmark's 最初から to choose its
 season, 続きから to load, or 初期化 to empty it (it asks first). Its
-other buttons open VNRevival's extras and the game's own settings. The
+other buttons open the game's own extras and settings: 閲覧 the pictures
+by part of the year (click one to see it full screen, click again to go
+back), 回想 the scenes by heroine (at the end of one you come back to its
+page; *Scene list* in the pause menu leaves it early), and 鑑賞 the music
+room, with play, pause, stop, previous and next. A right click or Escape
+goes back to the title. VNRevival's extras, in its menu, list the same
+pictures, scenes and tracks. The
 first time the original title is shown, the opening movie plays first,
 as in the original; it is in the scene list of the extras too.
 
@@ -199,6 +257,51 @@ comes first, with its own buttons: start, load (VNRevival's load
 screen) and quit. Its look changes once you have finished the game,
 as in the original. The opening, falling snow over the logo, plays
 before it; it is also the first entry of the scene list.
+
+## Uniforms, map and job of Summer Radish Vacation!!
+
+サマー・ラディッシュ・バケーション！！ is a summer holiday working at a
+diner by the sea. A new game opens with the **uniform select**: point at
+one of the three uniforms (or move with the arrow keys) to see it, click
+to see it whole, and click again to be asked whether it is the one; a
+right click goes back to the three.
+
+Each day goes through the **map**: by day the dormitory, the diner, the
+station, the road and the beach; at night also the lobby and the
+heroines' rooms. A heroine's face on a place shows that she is there. Click a place,
+or move with the arrow keys and press Enter, to go there. On work days a
+third map is the **shop**, where you pick the part of the diner to work
+in; its picture shows for two seconds, or until you click.
+
+The original's right-click menu is replaced by VNRevival's pause menu,
+which has nearly the same entries. In a scene started from the
+original's replay mode, it also has *Scene list*, which goes back to that
+mode.
+
+## The quiz and the typing game
+
+ぷれじゃ〜ボックス's two games are played on the original's own screens.
+
+**クイズDEぽんぽん** asks each question with a row of lamps for the
+time left. Point at an answer and click it, or move with the arrow
+keys and press Enter; the keys 1 to 4 pick the answer in that place.
+Its options (level, continues, mode) are on its title, as in the
+original.
+
+**ピュアチャッター** is a typing game: type the reading of the word on
+screen before the time runs out. Its options choose romaji or kana
+input, the level and the continues; the lessons teach the keys a few
+at a time. As in the original, the keys are read by their place on
+a Japanese keyboard: romaji input works on any keyboard, and kana
+input expects the kana printed on a Japanese one (with another
+layout, press the key in the same place). Your system's input method
+is not needed. Escape gives up the word, as in the original; while a
+word is on screen the game takes every key, and the pause menu, auto
+mode and history wait for it to end.
+
+Both games' options start as the game's `OF_ADV21.INI` has them, and
+VNRevival keeps your changes for the next time, as the original keeps
+them in its INI.
 
 
 When a new game of Pure Mail starts, VNRevival asks for the hero's name,
@@ -232,9 +335,20 @@ other options under them:
 * *Voice*: one switch per voiced character, and one for the other women,
   to hear only the voices you want.
 
+As in the original, さつき's and キリシマ's switches show up once their
+stories have begun.
+
 There are more options than fit at once: the mouse wheel scrolls the
 list, and the arrow keys move through it. They are in *Settings → Game*
 as well.
+
+**サマー・ラディッシュ・バケーション！！** asks for the family and given name
+(間 瞬 by default) and their readings (はざま, しゅん), at the same point
+as the original's dialog. The voices say the hero's name only while both
+readings are the original ones. The names you typed last are offered
+again at the next new game, as in the original. Unlike the original, you
+can also change them during a game in *Settings → Game*: the hero is
+called by the new names from then on, also in that game's saves.
 
 ## Translations
 
@@ -359,15 +473,59 @@ They hold the messages, the speakers' names and the choices. The main
 characters' names are pictures in the original; a translated name is
 written in their place.
 
+For **ぷれじゃ〜ボックス** the mods folder is `mods/pbox/`, and the PO
+files come from its script pack:
+
+```
+vntools adv2 text export "<game>/pack/SCRIPT.DAT" --output text --lang es
+vntools adv2 text check "<game>/pack/SCRIPT.DAT" text
+```
+
+They hold the messages, the speakers' names, the choices, the quiz's
+questions and answers and the typing game's words. The translated text
+is shown as written, without the original's inline commands, and wraps
+between words. A word of the typing game written as `<漢字:かな>` is
+still shown as its kanji and typed as its reading; a word in Latin
+letters is typed letter by letter (an accented letter as its plain
+letter). In `mod.json`, `names` can give the hero's `surname` and
+`given` name (古谷 奨), and under `pure_mail` the names of the Pure
+Mail side story, as for Pure Mail above.
+
+For **サマー・ラディッシュ・バケーション！！** the mods folder is
+`mods/summer-radish/`, and the PO files come from its script pack:
+
+```
+vntools mainsystem text export "<game>/PACK/SCRIPT.cmp" --output text --lang es
+vntools mainsystem text check "<game>/PACK/SCRIPT.cmp" text
+```
+
+They hold the messages and the choices; the speakers' names are
+pictures. The hero's names are written in the messages as `*0` (surname)
+and `*1` (given name): keep them where the name goes. In `mod.json`,
+`names` can give the hero's `surname` and `given` name; they are shown in
+place of the default ones, and the voices still say his name.
+
 ## Saving and loading
 
 Each game has **10 slots**. You can save whenever the game is waiting
 for you: a message, a choice, a chat line or an open mail. Each slot
 shows when it was saved, the chapter and the text on screen. Saving over
-a slot replaces it.
+a slot replaces it. In games with a quick save button, the quick save is
+at the top of the list when loading.
 
 Saves made with the original program cannot be loaded, and VNRevival's
-saves cannot be used by the original.
+saves cannot be used by the original. The exception is サマー・
+ラディッシュ・バケーション！！: when the game's folder has saves of the
+original, the load screen has an *Original's saves* button that lists
+them. They are only read; save in one of the slots to keep your progress.
+Its pause menu also has *Previous choice*, which goes back to the last
+choice you made after asking, and its quick save button on the message
+window saves to the quick slot, which the load list shows first.
+
+ぷれじゃ〜ボックス can only be saved in its stories, as the original:
+not on its menus, in the quiz or in the typing game. The side story's
+title offers *Load* once there is a save, and opens VNRevival's load
+screen.
 
 果てしなく青い's own save and load screens show a notebook of ten pages of
 ten rows per bookmark, and a row for the quick save. The first page of
@@ -380,7 +538,9 @@ kept beside them.
 The history lists the messages and chat lines of the current session,
 with who said them. Scroll with the wheel, the arrow keys or Page Up and
 Page Down; scrolling down past the end closes it. Lines with a voice
-have a small mark: click them to hear the voice again.
+have a small mark: click them to hear the voice again. In サマー・
+ラディッシュ・バケーション！！ the line under the mouse has a button to go on
+from there: the game goes back to that line.
 
 Pure Mail shows its own history, as the original does: the scene
 darkened, the current message in the middle and the others around it
@@ -433,6 +593,11 @@ moving on past the last message closes it, and so do the close button,
 a right click, Escape and Backspace. With high contrast on, the history
 is VNRevival's.
 
+ぷれじゃ〜ボックス shows its own history, laid out and used as Pure
+Mail's above. It opens whenever a message or a choice waits for you,
+also on the greeting and the menus' messages, where there is no saving.
+With high contrast on, the history is VNRevival's.
+
 ## Extras
 
 * **Gallery**: the pictures you have seen. Click one to see it full
@@ -451,7 +616,8 @@ while it was on. A change shows on the game's own title at once. Progress made w
 VNRevival reads its records the first time (for Pure Mail
 `SAVE\SAVEFL99.SAV`, and the options picked at choices from
 `SAVE\SAVESW99.SAV`; for Large PonPon the `SAVEDATA` folder; for
-果てしなく青い `SAVE\SYSTEM.DAT`, with its bookmarks). 果てしなく青い's music
+果てしなく青い `SAVE\SYSTEM.DAT`, with its bookmarks and the scenes you
+finished, which the jump to the next choice runs through). 果てしなく青い's music
 room opens, as in the original, once a bookmark has finished winter.
 For Snow Radish Vacation VNRevival reads `SAVE\SAVEFL.SAV`,
 `SAVE\SAVERD.SAV` (what you have read) and `SAVE\SAVESW.SAV` (the options
@@ -463,11 +629,36 @@ fill in as you play in VNRevival. Large
 PonPon's own copy of that folder already has everything unlocked, so its
 extras are all open from the start. For 妹でいこう！ VNRevival reads
 `SAVE\SYSTEM.BIN` and the `SAVE\*.BIT` files (what you have read); its
-gallery, music room and scene list are the original's own, by heroine.
+gallery, music room and scene list are the original's own, by heroine,
+and the opening movie comes first in the scene list, open from the start.
 The music room fills in as you hear the tracks in VNRevival, or all at
 once when you have finished the game, as in the original. Some routes
 only open after others: ユマ's, for instance, once 麻由夏's, 秋帆's,
 春瑠's and 冬乃's endings have been seen.
+
+For サマー・ラディッシュ・バケーション！！ VNRevival reads `SAVE\GLOBAL.DAT`
+the first time and keeps its own copy in the same format, so what you
+have read, the pictures you have seen and the endings you have reached in
+the original count too. Its gallery, music room and scene list are the
+original's own CG, sound and replay modes, with the same pictures,
+tracks and scenes, which open in both at the same time; all the tracks
+open together once you have reached an ending, as in the original. The
+scenes are named as on the original's buttons, by heroine, and the
+opening movie comes first in the list, open from the start.
+
+For ぷれじゃ〜ボックス VNRevival reads `SAVE\SAVEFL99.SAV`, and, while
+they belong to the same scripts (as the original checks), what you
+have read (`SAVE\SAVERD99.SAV`) and picked at choices
+(`SAVE\SAVESW99.SAV`). The original has no gallery or music room of
+its own: VNRevival's gallery holds the wallpapers of its `OMAKE`
+folder and the event pictures of its stories, and the music room its
+tracks, as you see and hear them in VNRevival. VNRevival adds a scene
+list as well: each episode of ピュアチャッター, each opponent of
+クイズDEぽんぽん and each day of the side story that shows an event
+picture, played from its start until the game goes on to the next
+part. A scene opens once its picture is in the gallery, and replaying
+it changes nothing in your progress.
+Your wallpaper is never changed.
 
 Large PonPon also remembers how many times you have finished the game:
 some of キリシマ's scenes only happen once you have finished it at least
@@ -542,8 +733,14 @@ original's options (same section); for 妹でいこう！, the switches of the
 original's option screen (pictures with the hair down, the manga
 symbols, the music lowered under voices, no transitions while skipping,
 and which characters are voiced; they start as the game's `GAME.INI`
-has them) and the translation; for 果てしなく青い and Snow Radish
-Vacation, the translation.
+has them) and the translation; for ぷれじゃ〜ボックス, the music (MIDI or
+recorded; it starts as the game's `OF_ADV21.INI` has it, and tracks
+with no MIDI version always play recorded) and the translation; for
+サマー・ラディッシュ・バケーション！！, the hero's names, the switches of the
+original's settings (which characters are voiced, and the pictures with
+or without body hair, per heroine; they start as the game's `CONFIG.INI`
+and the original's `SAVE\SMRADISH.INI` have them) and the translation;
+for 果てしなく青い and Snow Radish Vacation, the translation.
 
 ## Fonts
 
@@ -552,6 +749,10 @@ font that is easy to read. You can choose among the Japanese fonts that
 are installed: Noto Sans JP, Noto Serif JP, BIZ UDPGothic, BIZ
 UDPMincho, Yu Gothic and Meiryo. **Original** uses the fonts the game was
 made for (ＭＳ Ｐゴシック and ＭＳ Ｐ明朝) or the closest ones installed.
+In サマー・ラディッシュ・バケーション！！ *Original* also gives each character
+the original's font: the heroines speak in bold ＭＳ Ｐ明朝, the others in
+ＭＳ Ｐゴシック. With any other font everyone uses that font, and the
+heroines' lines stay bold.
 
 Noto Sans JP comes with VNRevival (in the `fonts` folder of the
 download), so it is always there. The others can be installed for free:
@@ -613,7 +814,9 @@ below it. For Pure Mail it must have `PMAIL.EXE`, `OF_ADV2.INI` and
 `PACK\SCRIPT.DAT`; for 果てしなく青い, `AO_VO.exe`, `AO_VO.TSD` and the
 `DATA*.TCD` files it lists; for Snow Radish Vacation, `OF_ADV3.EXE` or
 `OF_ADV3.INI` and `PACK\SCRIPT.DAT`; for 妹でいこう！, `MainSystem.exe`
-and `pack\SCRIPT.cmp`.
+and `pack\SCRIPT.cmp`; for ぷれじゃ〜ボックス, `OF_ADV21.INI` and
+`pack\SCRIPT.DAT`; for サマー・ラディッシュ・バケーション！！, `PROPERTY.CNF`
+and `module\SCRIPT.mod`.
 
 **There is no sound.** VNRevival still runs without a sound device. Check
 the volumes in *Settings → Sound* and that the system has an output

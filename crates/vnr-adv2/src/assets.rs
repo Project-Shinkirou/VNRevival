@@ -10,9 +10,10 @@ use overflow_adv2::anim::FrameEncoding;
 use overflow_adv2::script::Script;
 use overflow_adv2::text::{Library, Translation};
 use overflow_adv2::{Anim, Image, Pack, PixelFormat, audio, graphic, image};
+use vnr_core::audio::SAMPLE_RATE;
 use vnr_core::{BackendError, Clip, Color, Sprite};
 
-use crate::character::{MOUTH_FRAMES, Mouth};
+use crate::character::{MOUTH_FRAMES, Mouth, PictureMouth};
 
 type PackFile = Pack<BufReader<File>>;
 
@@ -36,6 +37,9 @@ pub struct Assets {
     mouths: HashMap<String, Option<Arc<Mouth>>>,
     /// The translation applied to the scripts as they are read.
     translation: Option<Translated>,
+    /// Rate the sounds and voices play at (`Layout::sample_rate`): 44 100
+    /// Hz for Pure Mail, 22 050 Hz for build 201.
+    rate: u32,
 }
 
 /// A translation in use.
@@ -54,8 +58,10 @@ impl Assets {
         let required = |name: &str| -> Result<PackFile, BackendError> {
             open_pack(root, name)?.ok_or_else(|| format!("PACK/{name} is missing").into())
         };
+        let script = required("SCRIPT.DAT")?;
+        let rate = script.layout().sample_rate();
         Ok(Self {
-            script: required("SCRIPT.DAT")?,
+            script,
             graphic: required("GRAPHIC.DAT")?,
             sound: open_pack(root, "SOUND.DAT")?,
             voice: open_pack(root, "VOICE.DAT")?,
@@ -63,22 +69,27 @@ impl Assets {
             animations: HashMap::new(),
             mouths: HashMap::new(),
             translation: None,
+            rate,
         })
     }
 
+    /// The rate the packs' sounds were made for.
+    pub fn sample_rate(&self) -> u32 {
+        self.rate
+    }
+
     /// Translates the scripts read from now on with the texts of mod
-    /// `id`, or stops translating them (`None`). `library` names the
-    /// script with the shared functions.
+    /// `id`, or stops translating them (`None`). The text parameters of
+    /// the shared functions are learnt from every script of the pack, as
+    /// `vntools adv2 text export` learns them.
     pub fn set_translation(
         &mut self,
         translation: Option<(String, Translation)>,
-        library: &str,
     ) -> Result<(), BackendError> {
         self.translation = None;
         let Some((id, translation)) = translation else {
             return Ok(());
         };
-        let shared = self.script(library)?;
         let names: Vec<String> = self
             .script
             .entries()
@@ -89,10 +100,17 @@ impl Assets {
             &id,
             &translation.unknown_scripts(names.iter().map(String::as_str)),
         );
+        let mut scripts = Vec::with_capacity(names.len());
+        for name in &names {
+            if name.to_ascii_lowercase().ends_with(".obj") {
+                scripts.push(self.script(name)?);
+            }
+        }
+        let library = Library::from_scripts_in(&scripts, self.script.layout());
         self.translation = Some(Translated {
             id,
             translation,
-            library: Library::from_scripts([&shared]),
+            library,
             reported: HashSet::new(),
         });
         Ok(())
@@ -142,6 +160,21 @@ impl Assets {
         (image.format == PixelFormat::Gray8).then_some((image.width, image.height, image.pixels))
     }
 
+    /// Whether `GRAPHIC.DAT` holds `file` (name and extension, any case).
+    pub fn has_graphic(&self, file: &str) -> bool {
+        self.graphic.find(file).is_some()
+    }
+
+    /// Whether `SOUND.DAT` holds `file` (name and extension, any case).
+    pub fn has_sound(&self, file: &str) -> bool {
+        self.sound.as_ref().is_some_and(|p| p.find(file).is_some())
+    }
+
+    /// Whether `VOICE.DAT` holds `file` (name and extension, any case).
+    pub fn has_voice(&self, file: &str) -> bool {
+        self.voice.as_ref().is_some_and(|p| p.find(file).is_some())
+    }
+
     /// The first picture of `stem` with one of `extensions`, or `None`
     /// if there is no such file.
     pub fn picture(&mut self, stem: &str, extensions: &[&str]) -> Option<Arc<Sprite>> {
@@ -160,6 +193,19 @@ impl Assets {
         });
         self.pictures.insert(key, sprite.clone());
         sprite
+    }
+
+    /// A picture that places itself on screen (build 201's `.sanm`
+    /// patches), with that place; not cached.
+    pub fn placed_picture(&mut self, file: &str) -> Option<(Sprite, (i32, i32))> {
+        let entry = self.graphic.find(file)?.clone();
+        let data = self.graphic.read(&entry).ok()?;
+        let picture = graphic::decode(&entry.name, &data)
+            .ok()?
+            .into_iter()
+            .next()?;
+        let (x, y) = picture.position?;
+        Some((to_sprite(picture.image), (x as i32, y as i32)))
     }
 
     /// The frames of a small sequence animation (`stem.anim`), cut to
@@ -251,9 +297,47 @@ impl Assets {
         mouth
     }
 
+    /// The mouths drawn over full-screen picture `stem` (`stem.anim`,
+    /// not cached); empty when it has none.
+    pub fn picture_mouths(&mut self, stem: &str) -> Vec<PictureMouth> {
+        let Some(entry) = self.graphic.find(&format!("{stem}.anim")).cloned() else {
+            return Vec::new();
+        };
+        let Ok(data) = self.graphic.read(&entry) else {
+            return Vec::new();
+        };
+        let Ok(anim) = Anim::parse(&data) else {
+            return Vec::new();
+        };
+        (anim.tracks.iter().enumerate())
+            .map(|(n, track)| PictureMouth {
+                speaker: track.unknown as usize,
+                x: track.rect.x as i32,
+                y: track.rect.y as i32,
+                frames: (1..=MOUTH_FRAMES)
+                    .map_while(|slot| {
+                        let frame = (anim.frames.iter())
+                            .find(|f| (f.track, f.slot) == (n, slot))
+                            .filter(|f| f.encoding == FrameEncoding::Bgr)?;
+                        anim.decode_frame(&data, frame).ok().map(to_sprite)
+                    })
+                    .collect(),
+            })
+            .filter(|mouth| !mouth.frames.is_empty())
+            .collect()
+    }
+
     /// A sound effect or music track from `SOUND.DAT`.
     pub fn sound(&mut self, name: &str) -> Option<Arc<Clip>> {
-        load_clip(self.sound.as_mut()?, name)
+        load_clip(self.sound.as_mut()?, name, self.rate)
+    }
+
+    /// The bytes of `file` (name and extension) in `SOUND.DAT`,
+    /// decompressed: build 201's `.midd` music, say.
+    pub fn sound_data(&mut self, file: &str) -> Option<Vec<u8>> {
+        let pack = self.sound.as_mut()?;
+        let entry = pack.find(file)?.clone();
+        pack.read(&entry).ok()
     }
 
     /// Numbers of the music tracks (`MM%03d`) in `SOUND.DAT`, in order.
@@ -281,7 +365,7 @@ impl Assets {
 
     /// A voice from `VOICE.DAT`.
     pub fn voice(&mut self, name: &str) -> Option<Arc<Clip>> {
-        load_clip(self.voice.as_mut()?, name)
+        load_clip(self.voice.as_mut()?, name, self.rate)
     }
 }
 
@@ -321,8 +405,9 @@ fn to_sprite(image: Image) -> Sprite {
     }
 }
 
-/// Decodes `name.adp4` or `name.adps` (music loops after its intro).
-fn load_clip(pack: &mut PackFile, name: &str) -> Option<Arc<Clip>> {
+/// Decodes `name.adp4` or `name.adps` (music loops after its intro),
+/// made for `rate` Hz, at the mixer's rate.
+fn load_clip(pack: &mut PackFile, name: &str, rate: u32) -> Option<Arc<Clip>> {
     if name.is_empty() {
         return None;
     }
@@ -333,12 +418,25 @@ fn load_clip(pack: &mut PackFile, name: &str) -> Option<Arc<Clip>> {
     let data = pack.read(&entry).ok()?;
     let clip = if entry.name.to_ascii_lowercase().ends_with(".adps") {
         let music = audio::decode_adps(&data).ok()?;
-        let start = music.intro.len() / 2;
-        let mut samples = music.intro;
-        samples.extend_from_slice(&music.looped);
+        // Each block on its own, so the loop starts where it should.
+        let mut samples = at_mixer_rate(&music.intro, rate);
+        let start = samples.len() / 2;
+        samples.extend_from_slice(&at_mixer_rate(&music.looped, rate));
         Clip::stereo(samples).looping_from(start).lossy()
     } else {
-        Clip::mono(&audio::decode_adp4(&data).ok()?).lossy()
+        let mono = audio::decode_adp4(&data).ok()?;
+        if rate == SAMPLE_RATE {
+            Clip::mono(&mono)
+        } else {
+            let stereo: Vec<i16> = mono.iter().flat_map(|&s| [s, s]).collect();
+            Clip::stereo(at_mixer_rate(&stereo, rate))
+        }
+        .lossy()
     };
     Some(Arc::new(clip))
+}
+
+/// Interleaved stereo samples made for `rate` Hz, at the mixer's rate.
+fn at_mixer_rate(stereo: &[i16], rate: u32) -> Vec<i16> {
+    vnr_core::ogg::resample_stereo(stereo, rate, SAMPLE_RATE)
 }

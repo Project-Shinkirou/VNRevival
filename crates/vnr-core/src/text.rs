@@ -262,9 +262,12 @@ pub struct TextStyle {
     /// Font size in pixels (the em square).
     pub size: f32,
     pub color: Color,
-    /// Drop shadow one pixel down and right, or with `outline` a border
-    /// all around.
+    /// Drop shadow at `shadow_offset`, or with `outline` a border all
+    /// around.
     pub shadow: Option<Color>,
+    /// Where the drop shadow falls: pixels right and down, in steps
+    /// (one pixel each way for most games).
+    pub shadow_offset: (i32, i32),
     /// Draw `shadow` as an outline instead of a drop shadow.
     pub outline: bool,
     /// Bold: the bold weight of a variable font, otherwise each glyph
@@ -279,6 +282,7 @@ impl TextStyle {
             size,
             color,
             shadow: None,
+            shadow_offset: (1, 1),
             outline: false,
             bold: false,
         }
@@ -314,6 +318,8 @@ pub struct Font {
     vertical: HashMap<u16, u16>,
     /// The top of the em box above the baseline, in font units.
     em_top: f32,
+    /// See [`Font::set_bold_spacing`].
+    bold_spacing: f32,
 }
 
 impl std::fmt::Debug for Font {
@@ -372,7 +378,25 @@ impl Font {
             column_cache: HashMap::new(),
             vertical,
             em_top,
+            bold_spacing: 0.0,
         })
+    }
+
+    /// How much wider, in ems, bold makes each character of a line when the
+    /// font has no bold weight. Windows spaces the bold it makes up itself;
+    /// here it is 0 unless a game needs it.
+    pub fn set_bold_spacing(&mut self, ems: f32) {
+        self.bold_spacing = ems;
+    }
+
+    /// How far a character of a line moves the pen.
+    fn advance(&mut self, c: char, size: f32, bold: bool) -> f32 {
+        let more = if bold && self.bold.is_none() {
+            self.bold_spacing * size
+        } else {
+            0.0
+        };
+        self.glyph(c, size, bold).advance + more
     }
 
     /// Whether bold text uses a real bold weight.
@@ -413,6 +437,13 @@ impl Font {
         self.regular.ascent_unscaled() * size / self.units_per_em()
     }
 
+    /// How far under the top of a line the em box of the font starts. The
+    /// Windows fonts of the originals fill their line (0); fonts with a
+    /// taller one put the text lower.
+    pub fn em_drop(&self, size: f32) -> f32 {
+        self.ascent(size) - self.em_top * size / self.units_per_em()
+    }
+
     /// Width of a single line of text.
     pub fn measure(&mut self, text: &str, size: f32) -> f32 {
         text.chars()
@@ -436,12 +467,27 @@ impl Font {
         self.wrap_sized(text, max_width, |_| size)
     }
 
+    /// [`Font::wrap`] for text drawn in bold.
+    pub fn wrap_bold(&mut self, text: &str, size: f32, max_width: f32) -> Vec<String> {
+        self.wrap_with(text, max_width, true, |_| size)
+    }
+
     /// [`Font::wrap`] with a size for each character: `size_of(i)` is the
     /// size of character `i` of `text` (counting the `\n`s).
     pub fn wrap_sized(
         &mut self,
         text: &str,
         max_width: f32,
+        size_of: impl Fn(usize) -> f32,
+    ) -> Vec<String> {
+        self.wrap_with(text, max_width, false, size_of)
+    }
+
+    fn wrap_with(
+        &mut self,
+        text: &str,
+        max_width: f32,
+        bold: bool,
         size_of: impl Fn(usize) -> f32,
     ) -> Vec<String> {
         let mut lines = Vec::new();
@@ -453,7 +499,7 @@ impl Font {
             // and the width up to there.
             let mut space: Option<(usize, f32)> = None;
             for c in paragraph.chars() {
-                let advance = self.glyph(c, size_of(index), false).advance;
+                let advance = self.advance(c, size_of(index), bold);
                 index += 1;
                 if c == ' ' {
                     line.push(c);
@@ -521,7 +567,7 @@ impl Font {
                     canvas.draw_mask(*w, *h, mask, gx + ox * step, gy + oy * step, color);
                 }
             }
-            pen += glyph.advance;
+            pen += self.advance(c, style.size, style.bold);
         }
         pen
     }
@@ -571,9 +617,10 @@ impl Font {
                     }
                 }
             } else {
-                passes.push((1, 1, shadow));
+                let (dx, dy) = style.shadow_offset;
+                passes.push((dx, dy, shadow));
                 if fake_bold {
-                    passes.push((2, 1, shadow));
+                    passes.push((dx + 1, dy, shadow));
                 }
             }
         }
@@ -871,6 +918,29 @@ mod tests {
         assert!(end > 20.0);
         let lit = canvas.rgba().chunks_exact(4).filter(|p| p[0] > 200).count();
         assert!(lit > 20, "{lit} lit pixels");
+    }
+
+    #[test]
+    fn drop_shadow_falls_at_its_offset() {
+        let Some(font) = any_font() else {
+            eprintln!("no Japanese font installed, skipping");
+            return;
+        };
+        let style = TextStyle {
+            shadow: Some(Color::BLACK),
+            shadow_offset: (2, 1),
+            ..TextStyle::plain(24.0, Color::WHITE)
+        };
+        assert_eq!(
+            font.passes(style),
+            [(2, 1, Color::BLACK), (0, 0, Color::WHITE)]
+        );
+        // As an outline it goes all around instead.
+        let outline = TextStyle {
+            outline: true,
+            ..style
+        };
+        assert_eq!(font.passes(outline).len(), 9);
     }
 
     /// Ink of `text` drawn in white on black.

@@ -12,7 +12,8 @@
 //! |---|---|---|
 //! | `0xC00 + n` | scene `n` of the replay list ([`SCENES`]) unlocked | `sys d7` (`0x42af80`) |
 //! | `0x129 + n` | ending `n` seen | end of `sys d3` (`0x411b74`) |
-//! | `0x180 + i`, `0x200 + 20·i + j` | gallery picture `i` (below 128) and its variant `j` seen | `sys 30` showing it (`0x408bc0`) |
+//! | `0x180 + i`, `0x200 + 20·i + j` | gallery picture `i` (below 128) and its variant `j` (from 0) seen | `sys 30` showing it (`0x406540`) |
+//! | `0xFFF` | VNRevival's own: the variant flags count from 0 ([`LAYOUT_FLAG`]) | [`SystemData::open_pure_mail`] |
 //!
 //! The original has no record of the music heard; VNRevival keeps one in
 //! `music.json` ([`HeardTracks`]) for its music room.
@@ -27,6 +28,13 @@ pub const FLAGS: usize = 4096;
 
 /// First flag of the scene replay list.
 pub const SCENE_FLAGS: usize = 0xC00;
+
+/// A flag neither the program nor the scripts use (they stop at
+/// `0x4E4`). VNRevival sets it in its own file once the gallery's
+/// variant flags count from 0, as the program's do; up to 1.3.0 it
+/// counted them from 1 ([`SystemData::open_pure_mail`] moves such
+/// files).
+pub const LAYOUT_FLAG: usize = 0xFFF;
 
 /// The scene replay list in the original's order (`0x44ffcc`); the
 /// extras menu's entries 1–32 start these scripts.
@@ -91,7 +99,8 @@ pub fn group_name(group: u8) -> &'static str {
 }
 
 /// The gallery: one entry per picture, listing its variants (table at
-/// `0x43a11c`). Showing any of these pictures marks it seen.
+/// `0x436360`, entries of `0x114` bytes: group, thumbnail, variants
+/// separated by commas). Showing any of these pictures marks it seen.
 pub const GALLERY: [&[&str]; 129] = [
     &["OPEN01", "OPEN01_1"],
     &["OPEN04"],
@@ -282,6 +291,23 @@ pub const GALLERY: [&[&str]; 129] = [
     &["hiro30_1", "hiro30_2", "hiro30_3"],
 ];
 
+/// The group of gallery picture `i` (the first field of its entry):
+/// the pictures are listed group by group, Hiro's two last ones apart.
+pub fn gallery_group(i: usize) -> Option<u8> {
+    const ENDS: [(usize, u8); 9] = [
+        (7, 2),
+        (43, 3),
+        (61, 4),
+        (77, 5),
+        (92, 6),
+        (105, 7),
+        (113, 8),
+        (127, 9),
+        (129, 3),
+    ];
+    ENDS.iter().find(|&&(end, _)| i < end).map(|&(_, g)| g)
+}
+
 /// The flags, with the file they are kept in.
 #[derive(Debug, Clone)]
 pub struct SystemData {
@@ -321,6 +347,37 @@ impl SystemData {
         Ok(data)
     }
 
+    /// [`open`](Self::open) for Pure Mail. A file of ours without
+    /// [`LAYOUT_FLAG`] has the variant flags one place up: they are moved
+    /// down. Then, as the program does at start-up (`0x413f1a`), variant
+    /// 2 of picture 42 is marked seen once variant 1 is (`hiro25_3` after
+    /// `hiro25_2`).
+    pub fn open_pure_mail(path: PathBuf, import: Option<&Path>) -> io::Result<Self> {
+        let own = path.exists();
+        let mut data = Self::open(path, import)?;
+        if own && data.flag(LAYOUT_FLAG) == 0 {
+            data.count_variants_from_zero();
+        }
+        data.set_flag(LAYOUT_FLAG, 1);
+        if data.variant_seen(42, 1) {
+            data.set_flag(variant_flag(42, 2), 1);
+        }
+        Ok(data)
+    }
+
+    /// Moves each picture's variant flags from `k + 1` to `k`. Variant 0
+    /// stays seen if it was (only an imported file sets that place).
+    fn count_variants_from_zero(&mut self) {
+        for (i, variants) in GALLERY.iter().enumerate() {
+            for k in 0..variants.len() {
+                let seen = self.flag(variant_flag(i, k + 1)) != 0
+                    || (k == 0 && self.flag(variant_flag(i, 0)) != 0);
+                self.set_flag(variant_flag(i, k), i32::from(seen));
+            }
+            self.set_flag(variant_flag(i, variants.len()), 0);
+        }
+    }
+
     pub fn flag(&self, n: usize) -> i32 {
         self.flags.get(n).copied().unwrap_or(0)
     }
@@ -347,7 +404,7 @@ impl SystemData {
         }
     }
 
-    /// Marks a shown picture in the gallery (`0x408bc0`); returns
+    /// Marks a shown picture in the gallery (`0x406540`); returns
     /// whether it is a gallery picture.
     pub fn see_picture(&mut self, name: &str) -> bool {
         // The engine files one picture under its first variant.
@@ -359,19 +416,20 @@ impl SystemData {
         for (i, variants) in GALLERY.iter().enumerate() {
             if let Some(k) = variants.iter().position(|v| v.eq_ignore_ascii_case(name)) {
                 self.set_flag(picture_flag(i), 1);
-                self.set_flag(variant_flag(i, k + 1), 1);
+                self.set_flag(variant_flag(i, k), 1);
                 return true;
             }
         }
         false
     }
 
-    /// Whether gallery picture `i` has been seen.
+    /// Whether gallery picture `i` has been seen (`0x4066a0`).
     pub fn picture_seen(&self, i: usize) -> bool {
         self.flag(picture_flag(i)) != 0
     }
 
-    /// Whether variant `k` (1-based) of gallery picture `i` has been seen.
+    /// Whether variant `k` (from 0) of gallery picture `i` has been seen
+    /// (`0x406650`).
     pub fn variant_seen(&self, i: usize, k: usize) -> bool {
         self.flag(variant_flag(i, k)) != 0
     }
@@ -582,12 +640,12 @@ impl HeardTracks {
     }
 }
 
-/// Flag of gallery picture `i` (`0x407f70`).
+/// Flag of gallery picture `i` (`0x406730`).
 fn picture_flag(i: usize) -> usize {
     if i < 0x80 { 0x180 + i } else { 0x200 + i * 21 }
 }
 
-/// Flag of variant `k` of gallery picture `i` (`0x407f20`).
+/// Flag of variant `k` of gallery picture `i` (`0x4066e0`).
 fn variant_flag(i: usize, k: usize) -> usize {
     if i < 0x80 {
         0x200 + i * 20 + k
@@ -643,13 +701,53 @@ mod tests {
         let mut data = SystemData::default();
         assert!(data.see_picture("hiro09_12"));
         assert!(data.picture_seen(9));
-        assert!(data.variant_seen(9, 2));
-        assert!(!data.variant_seen(9, 1));
+        assert!(data.variant_seen(9, 1));
+        assert!(!data.variant_seen(9, 0));
         assert_eq!(data.flag(0x180 + 9), 1);
-        assert_eq!(data.flag(0x200 + 9 * 20 + 2), 1);
+        assert_eq!(data.flag(0x200 + 9 * 20 + 1), 1);
         assert!(data.see_picture("rinn02"));
-        assert!(data.variant_seen(114, 2));
+        assert!(data.variant_seen(114, 1));
         assert!(!data.see_picture("BG001"));
+    }
+
+    #[test]
+    fn variant_flags_of_older_files_move_down() {
+        let dir = temp("layout");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("system.sav");
+        // Up to 1.3.0: hiro09_11 and hiro09_12 at variants 1 and 2, and
+        // OPEN01 (imported from the original) at variant 0.
+        let mut flags = vec![0i32; FLAGS];
+        flags[0x200 + 9 * 20 + 1] = 1;
+        flags[0x200 + 9 * 20 + 2] = 1;
+        flags[0x200] = 1;
+        flags[0x200 + 42 * 20 + 2] = 1;
+        let bytes: Vec<u8> = flags.iter().flat_map(|v| v.to_le_bytes()).collect();
+        fs::write(&path, bytes).unwrap();
+        let mut data = SystemData::open_pure_mail(path.clone(), None).unwrap();
+        assert!(data.variant_seen(9, 0) && data.variant_seen(9, 1));
+        assert!(!data.variant_seen(9, 2));
+        assert!(data.variant_seen(0, 0) && !data.variant_seen(0, 1));
+        // hiro25_2 seen: hiro25_3 too, as the program does at start-up.
+        assert!(data.variant_seen(42, 1) && data.variant_seen(42, 2));
+        assert_eq!(data.flag(LAYOUT_FLAG), 1);
+        data.store().unwrap();
+        // Moved once only.
+        let again = SystemData::open_pure_mail(path, None).unwrap();
+        assert!(again.variant_seen(9, 0) && again.variant_seen(9, 1));
+        assert!(!again.variant_seen(9, 2));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn gallery_groups_follow_the_table() {
+        assert_eq!(gallery_group(0), Some(2));
+        assert_eq!(gallery_group(7), Some(3));
+        assert_eq!(gallery_group(43), Some(4));
+        assert_eq!(gallery_group(112), Some(8));
+        assert_eq!(gallery_group(126), Some(9));
+        assert_eq!(gallery_group(128), Some(3));
+        assert_eq!(gallery_group(GALLERY.len()), None);
     }
 
     #[test]

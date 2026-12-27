@@ -361,7 +361,7 @@ dependencies = [
 [[package]]
 name = "indeo"
 version = "0.1.0"
-source = "git+https://github.com/Yamato6/VNTools-rs#757688d100e5195674050e1b6a35a6bd2b1a25a3"
+source = "git+https://github.com/Yamato6/VNTools-rs#4d269ed580b5f115ab9cda73145c9e89eda00f16"
 dependencies = [
  "thiserror",
 ]
@@ -457,7 +457,7 @@ dependencies = [
 [[package]]
 name = "mpeg1"
 version = "0.1.0"
-source = "git+https://github.com/Yamato6/VNTools-rs#757688d100e5195674050e1b6a35a6bd2b1a25a3"
+source = "git+https://github.com/Yamato6/VNTools-rs#4d269ed580b5f115ab9cda73145c9e89eda00f16"
 dependencies = [
  "thiserror",
 ]
@@ -489,7 +489,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 [[package]]
 name = "overflow-adv2"
 version = "0.1.0"
-source = "git+https://github.com/Yamato6/VNTools-rs#757688d100e5195674050e1b6a35a6bd2b1a25a3"
+source = "git+https://github.com/Yamato6/VNTools-rs#4d269ed580b5f115ab9cda73145c9e89eda00f16"
 dependencies = [
  "encoding_rs",
  "thiserror",
@@ -499,7 +499,7 @@ dependencies = [
 [[package]]
 name = "overflow-adv3"
 version = "0.1.0"
-source = "git+https://github.com/Yamato6/VNTools-rs#757688d100e5195674050e1b6a35a6bd2b1a25a3"
+source = "git+https://github.com/Yamato6/VNTools-rs#4d269ed580b5f115ab9cda73145c9e89eda00f16"
 dependencies = [
  "overflow-adv2",
  "thiserror",
@@ -509,7 +509,7 @@ dependencies = [
 [[package]]
 name = "overflow-lpp"
 version = "0.1.0"
-source = "git+https://github.com/Yamato6/VNTools-rs#757688d100e5195674050e1b6a35a6bd2b1a25a3"
+source = "git+https://github.com/Yamato6/VNTools-rs#4d269ed580b5f115ab9cda73145c9e89eda00f16"
 dependencies = [
  "encoding_rs",
  "overflow-adv2",
@@ -520,7 +520,7 @@ dependencies = [
 [[package]]
 name = "overflow-mainsystem"
 version = "0.1.0"
-source = "git+https://github.com/Yamato6/VNTools-rs#757688d100e5195674050e1b6a35a6bd2b1a25a3"
+source = "git+https://github.com/Yamato6/VNTools-rs#4d269ed580b5f115ab9cda73145c9e89eda00f16"
 dependencies = [
  "thiserror",
  "vntools-po",
@@ -793,7 +793,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 [[package]]
 name = "topcat-tcd3"
 version = "0.1.0"
-source = "git+https://github.com/Yamato6/VNTools-rs#757688d100e5195674050e1b6a35a6bd2b1a25a3"
+source = "git+https://github.com/Yamato6/VNTools-rs#4d269ed580b5f115ab9cda73145c9e89eda00f16"
 dependencies = [
  "encoding_rs",
  "mpeg1",
@@ -834,7 +834,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vnr-adv2"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "chrono",
  "encoding_rs",
@@ -847,7 +847,7 @@ dependencies = [
 
 [[package]]
 name = "vnr-adv3"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "encoding_rs",
  "overflow-adv2",
@@ -860,12 +860,13 @@ dependencies = [
 
 [[package]]
 name = "vnr-core"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "ab_glyph",
  "chrono",
  "fast_image_resize",
  "lewton",
+ "mpeg1",
  "png",
  "rustysynth",
  "serde",
@@ -875,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "vnr-lpp"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "overflow-lpp",
  "serde",
@@ -885,7 +886,7 @@ dependencies = [
 
 [[package]]
 name = "vnr-mainsystem"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "encoding_rs",
  "indeo",
@@ -896,11 +897,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "vnr-pbox"
+version = "1.4.0"
+dependencies = [
+ "chrono",
+ "overflow-adv2",
+ "serde",
+ "serde_json",
+ "vnr-adv2",
+ "vnr-adv3",
+ "vnr-core",
+]
+
+[[package]]
+name = "vnr-summer-radish"
+version = "1.4.0"
+dependencies = [
+ "overflow-mainsystem",
+ "serde",
+ "serde_json",
+ "vnr-core",
+ "vnr-mainsystem",
+]
+
+[[package]]
 name = "vnr-tcd3"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "encoding_rs",
- "mpeg1",
  "overflow-adv2",
  "serde",
  "serde_json",
@@ -910,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "vnrevival"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "clap",
  "png",
@@ -920,6 +944,8 @@ dependencies = [
  "vnr-core",
  "vnr-lpp",
  "vnr-mainsystem",
+ "vnr-pbox",
+ "vnr-summer-radish",
  "vnr-tcd3",
  "windows-sys",
  "winresource",
@@ -928,7 +954,7 @@ dependencies = [
 [[package]]
 name = "vntools-po"
 version = "0.1.0"
-source = "git+https://github.com/Yamato6/VNTools-rs#757688d100e5195674050e1b6a35a6bd2b1a25a3"
+source = "git+https://github.com/Yamato6/VNTools-rs#4d269ed580b5f115ab9cda73145c9e89eda00f16"
 dependencies = [
  "thiserror",
 ]

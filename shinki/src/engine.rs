@@ -42,7 +42,7 @@ pub struct Game {
 }
 // Require a decodable script from the correct VM, not just a shared pack.
 macro_rules! script_member {
-    ($p:expr,$pack:ident,$vm:ident,$suffix:literal) => {{
+    ($p:expr,$pack:ident,$parser:ty,$suffix:literal) => {{
         let mut pack = $pack::Pack::open(&$p).ok()?;
         let members = pack
             .entries()
@@ -60,30 +60,33 @@ macro_rules! script_member {
             .any(|e| {
                 pack.read(e)
                     .ok()
-                    .is_some_and(|b| $vm::script::Script::parse(&b).is_ok())
+                    .is_some_and(|b| <$parser>::parse(&b).is_ok())
             })
             .then_some($p)
     }};
 }
 fn script(root: &Path, family: &str) -> Option<PathBuf> {
     let has = |s| resolve_ci(root, s).is_some();
+    let adv21 = has("OF_ADV21.INI");
     let adv3 = has("OF_ADV3.EXE") || has("OF_ADV3.INI");
     let lpp = has("MAINSYS.INI");
     match family {
         "overflow-adv2" if !adv3 && !lpp => {
             let p = resolve_ci(root, "PACK/SCRIPT.DAT")?;
-            script_member!(p, overflow_adv2, overflow_adv2, ".obj")
+            script_member!(p, overflow_adv2, overflow_adv2::script::Script, ".obj")
         }
-        "overflow-adv3" if adv3 && !lpp && !has("OF_ADV2.INI") => {
+        "overflow-adv3" if adv3 && !adv21 && !lpp && !has("OF_ADV2.INI") => {
             let p = resolve_ci(root, "PACK/SCRIPT.DAT")?;
-            script_member!(p, overflow_adv2, overflow_adv3, ".obj")
+            script_member!(p, overflow_adv2, overflow_adv3::script::Script, ".obj")
         }
-        "overflow-mainsys" if lpp && !adv3 && !has("OF_ADV2.INI") => {
+        "overflow-mainsys" if lpp && !adv21 && !adv3 && !has("OF_ADV2.INI") => {
             let p = resolve_ci(root, "PACK/SCRIPT.DAT")?;
-            script_member!(p, overflow_lpp, overflow_lpp, ".obj")
+            script_member!(p, overflow_lpp, overflow_lpp::script::Script, ".obj")
         }
         "overflow-mainsystem"
-            if has("MainSystem.exe") || (has("PROPERTY.CNF") && has("module/scrth.dll")) =>
+            if has("MainSystem.exe")
+                || (has("PROPERTY.CNF") && has("module/SCRIPT.mod"))
+                || (has("PROPERTY.CNF") && has("module/scrth.dll")) =>
         {
             let dir = vnr_mainsystem::assets::pack_dir(root)?
                 .canonicalize()
@@ -92,7 +95,23 @@ fn script(root: &Path, family: &str) -> Option<PathBuf> {
                 return None;
             }
             let p = resolve_ci(&dir, "SCRIPT.CMP")?;
-            script_member!(p, overflow_mainsystem, overflow_mainsystem, ".scr")
+            if has("module/SCRIPT.mod") {
+                if !has("PROPERTY.CNF") || has("module/ScriptSystem.mod") {
+                    return None;
+                }
+                return script_member!(
+                    p,
+                    overflow_mainsystem,
+                    overflow_mainsystem::xml_script::XmlScript,
+                    ".xml"
+                );
+            }
+            script_member!(
+                p,
+                overflow_mainsystem,
+                overflow_mainsystem::script::Script,
+                ".scr"
+            )
         }
         "topcat-tcd3" => {
             let path = vnr_tcd3::assets::find_startup(root)?;
@@ -118,7 +137,28 @@ pub fn detect(root: &Path, index: usize) -> Result<Game, Failure> {
     let family = FAMILIES[index];
     let miss = || Failure::new(abi::NO_MATCH, "", "");
     let path = script(root, family).ok_or_else(miss)?;
-    let info = backend(index)
+    // Keep existing public families. These subtypes have distinct session owners.
+    let selected: &dyn Backend = match family {
+        "overflow-adv2" => {
+            let layout = overflow_adv2::Pack::open(&path)
+                .map_err(|_| miss())?
+                .layout();
+            let older = layout == overflow_adv2::pack::Layout::Adv201;
+            if resolve_ci(root, if older { "OF_ADV2.INI" } else { "OF_ADV21.INI" }).is_some() {
+                return Err(miss());
+            }
+            if older {
+                &vnr_pbox::Pbox
+            } else {
+                backend(index)
+            }
+        }
+        "overflow-mainsystem" if resolve_ci(root, "module/SCRIPT.mod").is_some() => {
+            &vnr_summer_radish::SummerRadish
+        }
+        _ => backend(index),
+    };
+    let info = selected
         .detect(root)
         .map_err(|_| miss())?
         .ok_or_else(miss)?;
@@ -194,7 +234,12 @@ impl Player {
                 0,
             )
         })?;
-        let session = backend(game.index)
+        let selected: &dyn Backend = match game.info.engine {
+            "pbox" => &vnr_pbox::Pbox,
+            "summer-radish" => &vnr_summer_radish::SummerRadish,
+            _ => backend(game.index),
+        };
+        let session = selected
             .open(&game.info, &options)
             .map_err(|e| e.to_string())?;
         let shell = Shell::new(

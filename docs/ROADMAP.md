@@ -17,20 +17,28 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] Every engine function and effect, checked against the original program
 - [x] Original window, choices, history, title; opening movie; translations
 - [x] Complete in 0.7.0
+- [x] Pop-ups checked against the original program: each plays once and holds the script; only the boot
+  animation is cut by a click
+- [x] The title's Extra opens the original's own extras menu and 回想 MODE (D35)
+- [x] The original's CG MODE (`sys d1`, `0x405390`); gallery variant flags now count from 0 as in the
+  original (older `system.sav` files are moved once)
+- [x] The original's MUSIC MODE (`sys d0`, `0x41d810`), with its scope
 
 ### Large PonPon — Overflow `MAIN.EXE` (`vnr-lpp`)
 - [x] Every engine function, checked against the original program; MIDI music
 - [x] Title, map, heart menu, gallery, log, original window; every ending played by the tests
 - [x] Complete in 0.8.0
-- [ ] Justify wrapped lines to 656 px like the original window
-- [ ] The `Config19` text shadow (the player's outline is used instead)
-- [ ] Check the extras tab positions clicked by `lpp_interface_tour`
+- [x] Justify wrapped lines to 656 px like the original window
+- [x] The `Config19` text shadow: two pixels right and one down
+- [x] Check the extras tab positions clicked by `lpp_interface_tour`
+- [x] おまけ opens the original's own CG, music and H modes (D35)
 
 ### 果てしなく青い、この空の下で… — TOPCAT TCD3 (`vnr-tcd3`)
 - [x] Every command the scripts use; vertical text, ruby, Ogg music, MPEG-1 opening
 - [x] Books and seasons, cockpit, settings, notebook saves, REC history, extras
 - [x] Every true and bad ending and the extra story played by the tests
 - [x] Complete in 0.10.0
+- [x] The title's 閲覧, 回想 and 鑑賞 open the original's own extras (D35)
 
 ### Snow Radish Vacation — OverflowADV3 (`vnr-adv3`)
 - [x] Every command the scripts use and every effect of the CPU module
@@ -43,8 +51,60 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] Its own backlog, text overlay, a held opening movie behind menus
 - [x] Every heroine's ending played by the tests
 - [x] Complete in 1.1.0
-- [ ] Hide the pointer while the opening movie plays, as the original does
-- [ ] Screenshots of the game's own screens in `mainsystem_interface_tour`
+- [x] Hide the pointer while the opening movie plays, as the original does
+- [x] Screenshots of the game's own screens in `mainsystem_interface_tour`
+- [x] おたのしみ opens the original's own CG, sound and recollection modes (D35)
+- [x] おぷしょん and the window's OPTION open the original's option screen (D35)
+
+### ぷれじゃ〜ボックス — OverflowADV2 build 201 (`vnr-pbox`)
+- [x] Crate and detection; Pure Mail's backend leaves the folder to this one
+- [x] Script machine with the build's own function table
+- [x] Scene, sound and text kept by the engine; every file the scripts ask for is found
+- [x] The game opens and plays: scene drawn, sound at 22 050 Hz, MIDI or PCM music, messages, choices,
+  the build's own names; the start menus as lists until the game's screens are done
+- [x] Skip, auto and read marks; pop-ups, labels, the clock and the oden-stall scene drawn; staff roll;
+  MIDI or recorded music as an option of the game; mouths of the background pictures
+- [x] The message windows of the ten styles: their pictures and buttons, text paged as the original
+  does (ruby markup, kinsoku), the click-wait mark
+- [x] The choice windows and the transitions (patterned wipes, the quiz's mosaic cross-fade)
+- [x] Quiz, typing game, menus and the other screens of the game; music room and gallery in the extras
+- [x] Quiz round checked against the original: the bubble in the window's colour, the number on the question's line
+- [x] Flags and records kept across playthroughs, imported from the original's `SAVE` folder
+- [x] Saves (only in the stories, as the original), settings from the INI
+- [x] Translations: messages, choices, names, the quiz and the typing game's words
+- [x] Every ending and after-story reached headless (side-story walkthrough, every message shown)
+- [x] Interface tour (start menu, typing and quiz titles, side story, options, history, extras)
+- [x] Every engine function checked against the original program; its own history screen
+- [x] Scene replay in the extras (VNRevival's own, D21): every scene played by the tests
+- [x] Manual, developer notes and the supported games table
+- [x] Complete in 1.2.0
+
+### サマー・ラディッシュ・バケーション！！ — Overflow MainSystem with XML scripts (`vnr-summer-radish`)
+- [x] Crate and detection
+- [x] Script machine: the XML scripts and their functions, recorded steps
+- [x] Scene, sound and text; every file the scripts ask for is found
+- [x] The original message window, choices, wipes, mouths and places of the characters, as
+  `Graphic.sdll` and `Message.sdll` do them
+- [x] Window, choice, a scene with two characters, title, uniforms and night map compared with
+  screenshots of the original
+- [x] Each character's own font (the heroines' lines are in bold ＭＳ Ｐ明朝), as wide as in a
+  screenshot of the original
+- [x] Title, name entry and opening movie
+- [x] Uniforms, maps and the part-time job, as `SummerRadish.sdll` does them
+- [x] Staff roll
+- [x] CG, sound and replay modes, and the same lists in the interface
+- [x] CG, sound and replay modes, their menu and the three maps, plain and lit, compared with
+  screenshots of the original
+- [x] The pause menu in place of the original's right-click menu, with the way back to the scene list
+- [x] Back to the previous choice, and on from a line of the history (with the saves)
+- [x] Saves, globals kept across playthroughs (the first time, the original's), settings
+- [x] The original program's own saves can be loaded
+- [x] Translations
+- [x] Every ending reached headless from a walkthrough, with every scene and picture opened;
+  interface tour
+- [x] A picture for each scene of the interface's scene list
+- [x] Manual, developer notes and the supported games table
+- [x] Complete in 1.3.0
 
 ## Player
 

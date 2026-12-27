@@ -1,6 +1,6 @@
 {
   "plugin_id": "VNRevival",
-  "tag": "1.1.0-shinki-2",
+  "tag": "1.4.0-shinki-3",
   "targets": [
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu",

@@ -246,6 +246,7 @@ impl Art {
 #[derive(Debug, Clone, Default)]
 pub struct Pen {
     kept: Option<Vec<Written>>,
+    mincho: bool,
 }
 
 /// One line kept for the overlay.
@@ -255,6 +256,8 @@ pub struct Written {
     pub y: f32,
     pub text: String,
     pub style: TextStyle,
+    /// Written with the game's Mincho font (see [`Pen::set_mincho`]).
+    pub mincho: bool,
 }
 
 impl Pen {
@@ -263,7 +266,14 @@ impl Pen {
     pub fn new(overlay: bool) -> Self {
         Self {
             kept: overlay.then(Vec::new),
+            mincho: false,
         }
+    }
+
+    /// Notes with each line kept from now on whether it is for the Mincho
+    /// font, in games with two.
+    pub fn set_mincho(&mut self, mincho: bool) {
+        self.mincho = mincho;
     }
 
     /// Writes one line with its top-left corner at `(x, y)`, or keeps it.
@@ -282,6 +292,7 @@ impl Pen {
                 y,
                 text: text.to_string(),
                 style,
+                mincho: self.mincho,
             }),
             None => {
                 font.draw_line(canvas, x, y, text, style);
@@ -336,6 +347,7 @@ impl Look {
             shadow: (self.outline != Outline::Off || self.high_contrast)
                 .then_some(Color::rgb(0, 0, 0)),
             outline: self.outline == Outline::Outline,
+            shadow_offset: (1, 1),
             bold: false,
         }
     }
@@ -382,6 +394,9 @@ pub struct Message {
     pub state: State,
     pub elapsed: u64,
     per_page: usize,
+    /// Pixels a line can take.
+    width: i32,
+    bold: bool,
 }
 
 impl Message {
@@ -410,13 +425,20 @@ impl Message {
             state: State::Typing,
             elapsed: 0,
             per_page: LINES as usize,
+            width: TEXT_WIDTH,
+            bold: false,
         };
         m.lay_out(font, look);
         m
     }
 
     fn lay_out(&mut self, font: &mut Font, look: &Look) {
-        self.lines = font.wrap(&self.text, look.size, TEXT_WIDTH as f32);
+        let width = self.width as f32;
+        self.lines = if self.bold {
+            font.wrap_bold(&self.text, look.size, width)
+        } else {
+            font.wrap(&self.text, look.size, width)
+        };
         if self.lines.is_empty() {
             self.lines.push(String::new());
         }
@@ -440,6 +462,38 @@ impl Message {
             State::End if !last => self.state = State::Page,
             _ => {}
         }
+    }
+
+    /// Lays the text out again in lines of `width` pixels, for a window of
+    /// another size.
+    pub fn set_width(&mut self, font: &mut Font, look: &Look, width: i32) {
+        self.width = width;
+        self.relayout(font, look);
+    }
+
+    /// Lays the text out again to be drawn in bold.
+    pub fn set_bold(&mut self, font: &mut Font, look: &Look, bold: bool) {
+        self.bold = bold;
+        self.relayout(font, look);
+    }
+
+    /// The lines of the page as far as they are written.
+    pub fn shown_lines(&self) -> Vec<String> {
+        let mut left = self.shown;
+        let mut out = Vec::new();
+        for line in self.page_lines() {
+            if left == 0 {
+                break;
+            }
+            let n = line.chars().count().min(left);
+            left -= n;
+            out.push(line.chars().take(n).collect());
+        }
+        out
+    }
+
+    pub fn color(&self) -> Color {
+        self.color
     }
 
     fn pages(&self) -> usize {
@@ -548,16 +602,9 @@ impl Message {
             return;
         }
         let style = look.style(self.color);
-        let mut left = self.shown;
-        for (i, line) in self.page_lines().iter().enumerate() {
-            if left == 0 {
-                break;
-            }
-            let n = line.chars().count().min(left);
-            left -= n;
-            let text: String = line.chars().take(n).collect();
+        for (i, text) in self.shown_lines().iter().enumerate() {
             let y = TEXT.1 + i as i32 * look.line;
-            pen.line(canvas, font, TEXT.0 as f32, y as f32, &text, style);
+            pen.line(canvas, font, TEXT.0 as f32, y as f32, text, style);
         }
         // The box: with the orbs while waiting, unless skipping.
         let waiting = matches!(self.state, State::Page | State::End);

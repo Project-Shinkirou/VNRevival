@@ -53,6 +53,7 @@ fn key(code: Keycode) -> Option<Key> {
         Keycode::PAGEUP => Key::PageUp,
         Keycode::PAGEDOWN => Key::PageDown,
         Keycode::BACKSPACE => Key::Backspace,
+        Keycode::TAB => Key::Tab,
         Keycode::F1 => Key::F(1),
         Keycode::F2 => Key::F(2),
         Keycode::F3 => Key::F(3),
@@ -65,9 +66,20 @@ fn key(code: Keycode) -> Option<Key> {
         Keycode::F10 => Key::F(10),
         Keycode::F11 => Key::F(11),
         Keycode::F12 => Key::F(12),
+        Keycode::KP_0 => Key::Char('0'),
+        Keycode::KP_1 => Key::Char('1'),
+        Keycode::KP_2 => Key::Char('2'),
+        Keycode::KP_3 => Key::Char('3'),
+        Keycode::KP_4 => Key::Char('4'),
+        Keycode::KP_5 => Key::Char('5'),
+        Keycode::KP_6 => Key::Char('6'),
+        Keycode::KP_7 => Key::Char('7'),
+        Keycode::KP_8 => Key::Char('8'),
+        Keycode::KP_9 => Key::Char('9'),
         _ => {
             let c = u8::try_from(code.into_i32()).ok()?;
-            return c.is_ascii_lowercase().then_some(Key::Char(char::from(c)));
+            return (c.is_ascii_lowercase() || c.is_ascii_digit())
+                .then_some(Key::Char(char::from(c)));
         }
     })
 }
@@ -77,6 +89,22 @@ fn button(b: SdlButton) -> Option<MouseButton> {
         SdlButton::Left => Some(MouseButton::Left),
         SdlButton::Right => Some(MouseButton::Right),
         SdlButton::Middle => Some(MouseButton::Middle),
+        _ => None,
+    }
+}
+
+/// The place of a pressed key (not a repeat), with Shift.
+fn position(event: &Event) -> Option<InputEvent> {
+    match *event {
+        Event::KeyDown {
+            scancode: Some(code),
+            keymod,
+            repeat: false,
+            ..
+        } => Some(InputEvent::KeyPosition {
+            code: u16::try_from(code as i32).ok()?,
+            shift: keymod.intersects(Mod::LSHIFTMOD | Mod::RSHIFTMOD),
+        }),
         _ => None,
     }
 }
@@ -271,6 +299,9 @@ pub fn run(app: &mut Shell, mixer: &Mixer, scale: u32) -> Result<(), String> {
     let arrow = Cursor::from_system(SystemCursor::Arrow).ok();
     let mut pointer: Option<Arc<Pointer>> = None;
     let mut _cursor: Option<Cursor>;
+    // Whether the game hides the pointer (shown at start).
+    let mouse = sdl.mouse();
+    let mut hidden = false;
 
     'main: loop {
         for event in events.poll_iter() {
@@ -289,7 +320,10 @@ pub fn run(app: &mut Shell, mixer: &Mixer, scale: u32) -> Result<(), String> {
                     };
                     window.set_fullscreen(mode)?;
                 }
-                other => pending.extend(translate(&other)),
+                other => {
+                    pending.extend(position(&other));
+                    pending.extend(translate(&other));
+                }
             }
         }
 
@@ -364,6 +398,11 @@ pub fn run(app: &mut Shell, mixer: &Mixer, scale: u32) -> Result<(), String> {
             }
             _cursor = made;
             pointer = wanted;
+        }
+        let wanted = app.hides_pointer();
+        if wanted != hidden {
+            mouse.show_cursor(!wanted);
+            hidden = wanted;
         }
 
         let wanted = app.text_input();

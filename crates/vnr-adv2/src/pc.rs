@@ -17,7 +17,7 @@
 //! | `c2` | add a letter paragraph | `0x423130` |
 //! | `c3` | show letter paragraph *n* on a white page | `0x413250` |
 //! | `c1` | close the letter | `0x423220` |
-//! | `33` | pop-up animation by number at x, y | `0x423960` (name table) |
+//! | `33` | pop-up animation by number at x, y, played once while the script waits | `0x42410c` (switch), `0x407360` |
 //! | `34` | text label: text, x, y, w, h, character size, line gap | `0x4235b0` (10 slots) |
 //! | `50` | taskbar clock, from the `MNUM` pictures | `0x423530`, `0x415440` |
 //!
@@ -76,8 +76,12 @@ pub const MAX_LABELS: usize = 10;
 pub const MAIL_FRAME: [&str; 3] = ["mailmes_u", "mailmes_c", "mailmes_d"];
 
 /// Pictures shown by `sys 33`, with their size, frame time in
-/// milliseconds, whether the script waits for them, and whether they loop
-/// (table in `0x423960`).
+/// milliseconds, whether a click cuts them short, and whether each frame
+/// is drawn on the background alone (else over the frames before it).
+/// Every one plays once while the script waits (`0x407360`, called from
+/// the switch at `0x42410c` with these as its last two arguments; the
+/// whole call is skipped when INI `EffectAnime` is off, and the game's
+/// INI has it on).
 pub const POPUPS: [(&str, u32, u32, u32, bool, bool); 19] = [
     ("osboot", 320, 240, 54, true, false),
     ("ikari", 67, 87, 125, false, true),
@@ -157,11 +161,13 @@ pub struct Popup {
     pub start: u64,
     /// Ticks (1/60 s) per frame.
     pub ticks: u64,
-    pub looping: bool,
+    /// Each frame on the background alone; without, over the frames
+    /// before it.
+    pub restore: bool,
 }
 
 impl Popup {
-    /// Ticks until a non-looping pop-up shows its last frame.
+    /// Ticks until the pop-up shows its last frame.
     pub fn length(&self) -> u64 {
         self.ticks * self.frames.len() as u64
     }
@@ -172,12 +178,16 @@ impl Popup {
             return;
         }
         let step = now.saturating_sub(self.start) / self.ticks.max(1);
-        let i = if self.looping {
-            step % n
+        let (first, last) = if step >= n - 1 {
+            (n - 1, n - 1)
+        } else if self.restore {
+            (step, step)
         } else {
-            step.min(n - 1)
+            (0, step)
         };
-        canvas.draw(&self.frames[i as usize], self.at.0, self.at.1, 255);
+        for frame in &self.frames[first as usize..=last as usize] {
+            canvas.draw(frame, self.at.0, self.at.1, 255);
+        }
     }
 }
 
@@ -187,6 +197,7 @@ fn plain(size: f32, color: Color) -> TextStyle {
         color,
         shadow: None,
         outline: false,
+        shadow_offset: (1, 1),
         bold: false,
     }
 }
@@ -217,7 +228,7 @@ pub fn tail_rows(
 /// The rows of `text` wrapped at `width`, each with whether it is
 /// justified: rows broken by the width are, the last of a paragraph is
 /// not.
-fn justified_rows(font: &mut Font, text: &str, size: f32, width: f32) -> Vec<(String, bool)> {
+pub fn justified_rows(font: &mut Font, text: &str, size: f32, width: f32) -> Vec<(String, bool)> {
     let mut rows = Vec::new();
     for paragraph in text.split('\n') {
         let wrapped = font.wrap(paragraph, size, width);
@@ -235,7 +246,7 @@ fn justified_rows(font: &mut Font, text: &str, size: f32, width: f32) -> Vec<(St
 /// Draws a row; a justified one spreads what is left of `width` between
 /// its characters, the `k`-th of `n` moving by `k × left / n` pixels
 /// (`0x41afc0`).
-fn draw_row(
+pub fn draw_row(
     canvas: &mut Canvas,
     font: &mut Font,
     (x, y): (f32, f32),
@@ -388,21 +399,26 @@ impl PcView {
         }
     }
 
-    /// The first six characters of `clock` as pictures.
     fn draw_clock(&self, canvas: &mut Canvas, clock: &str) {
-        for (x, c) in CLOCK_X.into_iter().zip(clock.chars()) {
-            let Some((index, width)) = clock_piece(c) else {
-                continue;
-            };
-            if let Some(Some(digit)) = self.digits.get(index) {
-                let (w, h) = (width.min(digit.width), 10.min(digit.height));
-                let mut part = Vec::with_capacity((w * h * 4) as usize);
-                for row in 0..h as usize {
-                    let start = row * digit.width as usize * 4;
-                    part.extend_from_slice(&digit.pixels[start..start + w as usize * 4]);
-                }
-                canvas.copy_rgba(x, CLOCK_Y, w, h, &part);
+        draw_clock(canvas, &self.digits, clock);
+    }
+}
+
+/// The first six characters of `clock` as pictures, from `digits` (the
+/// pictures of [`CLOCK_DIGITS`]).
+pub fn draw_clock(canvas: &mut Canvas, digits: &[Option<Arc<Sprite>>], clock: &str) {
+    for (x, c) in CLOCK_X.into_iter().zip(clock.chars()) {
+        let Some((index, width)) = clock_piece(c) else {
+            continue;
+        };
+        if let Some(Some(digit)) = digits.get(index) {
+            let (w, h) = (width.min(digit.width), 10.min(digit.height));
+            let mut part = Vec::with_capacity((w * h * 4) as usize);
+            for row in 0..h as usize {
+                let start = row * digit.width as usize * 4;
+                part.extend_from_slice(&digit.pixels[start..start + w as usize * 4]);
             }
+            canvas.copy_rgba(x, CLOCK_Y, w, h, &part);
         }
     }
 }
@@ -470,9 +486,42 @@ mod tests {
             at: (0, 0),
             start: 10,
             ticks: 4,
-            looping: false,
+            restore: true,
         };
         assert_eq!(popup.length(), 12);
+    }
+
+    #[test]
+    fn popups_play_once_on_the_background_or_over_their_frames() {
+        // osboot alone is cut by a click and draws over its frames.
+        assert!(POPUPS[0].4 && !POPUPS[0].5);
+        assert!(POPUPS[1..].iter().all(|p| !p.4 && p.5));
+        // Frame k: pixel k lit, so what a draw shows tells the frames.
+        let frames: Vec<Sprite> = (0..3)
+            .map(|k| {
+                let mut rgba = vec![0u8; 3 * 4];
+                rgba[k * 4..k * 4 + 4].copy_from_slice(&[255, 255, 255, 255]);
+                Sprite::from_rgba(3, 1, rgba)
+            })
+            .collect();
+        let lit = |restore: bool, now: u64| {
+            let popup = Popup {
+                frames: Arc::new(frames.clone()),
+                at: (0, 0),
+                start: 0,
+                ticks: 2,
+                restore,
+            };
+            let mut canvas = Canvas::new(3, 1);
+            canvas.clear(Color::BLACK);
+            popup.draw(&mut canvas, now);
+            (0..3).map(|x| canvas.pixel(x, 0).r > 0).collect::<Vec<_>>()
+        };
+        assert_eq!(lit(true, 2), [false, true, false]);
+        assert_eq!(lit(false, 2), [true, true, false]);
+        // Once over, the last frame stays alone; it does not go round.
+        assert_eq!(lit(false, 100), [false, false, true]);
+        assert_eq!(lit(true, 6), [false, false, true]);
     }
 
     #[test]

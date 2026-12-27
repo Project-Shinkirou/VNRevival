@@ -11,6 +11,7 @@ releases are made. For playing, see the [user manual](MANUAL.md).
 * [果てしなく青い: what is implemented](#果てしなく青い-what-is-implemented)
 * [Snow Radish Vacation: what is implemented](#snow-radish-vacation-what-is-implemented)
 * [妹でいこう！: what is implemented](#妹でいこう-what-is-implemented)
+* [ぷれじゃ〜ボックス: what is implemented](#ぷれじゃボックス-what-is-implemented)
 * [Release packages](#release-packages)
 * [Working on VNTools-rs at the same time](#working-on-vntools-rs-at-the-same-time)
 
@@ -20,13 +21,14 @@ releases are made. For playing, see the [user manual](MANUAL.md).
 VNTools-rs (format crates)      VNRevival
 ┌──────────────────────┐        ┌───────────────────────────────────────┐
 │ overflow-adv2        │──────▶ │ vnr-adv2   backend: engine → Session   │
-│   packs, LZSS, ...   │        │ vnr-lpp    backend: engine → Session   │
-│ overflow-lpp         │──────▶ │ vnr-tcd3   backend: engine → Session   │
-│ topcat-tcd3          │──────▶ │ vnr-adv3   backend: engine → Session   │
-│ overflow-adv3        │──────▶ │ vnr-mainsystem  backend → Session      │
-│ overflow-mainsystem  │──────▶ │ vnr-core   runtime, interface, Backend │
-│ indeo, mpeg1 (video) │        │ vnrevival  the executable              │
-│ vntools-po           │        │                                        │
+│   packs, LZSS, ...   │        │ vnr-pbox   backend over vnr-adv2       │
+│ overflow-lpp         │──────▶ │ vnr-lpp    backend: engine → Session   │
+│ topcat-tcd3          │──────▶ │ vnr-tcd3   backend: engine → Session   │
+│ overflow-adv3        │──────▶ │ vnr-adv3   backend: engine → Session   │
+│ overflow-mainsystem  │──────▶ │ vnr-mainsystem  backend → Session      │
+│                      │        │ vnr-summer-radish  over vnr-mainsystem │
+│ indeo, mpeg1 (video) │        │ vnr-core   runtime, interface, Backend │
+│ vntools-po           │        │ vnrevival  the executable              │
 └──────────────────────┘        └───────────────────────────────────────┘
 ```
 
@@ -90,7 +92,9 @@ cargo test
 Tests that need real game data are skipped unless an environment variable
 points at the install: `ADV2_GAME_DIR` for Pure Mail, `LPP_GAME_DIR` for
 Large PonPon, `TCD3_GAME_DIR` for 果てしなく青い, `ADV3_GAME_DIR` for Snow
-Radish Vacation, `MAINSYSTEM_GAME_DIR` for 妹でいこう！ (whose own tests
+Radish Vacation, `PBOX_GAME_DIR` for ぷれじゃ〜ボックス,
+`SUMMER_RADISH_GAME_DIR` for サマー・ラディッシュ・バケーション！！,
+`MAINSYSTEM_GAME_DIR` for 妹でいこう！ (whose own tests
 save screenshots of the prologue, the title and the staff roll to
 `MAINSYSTEM_SHOTS`). With `VNR_SHOT_DIR` set,
 some of them also save screenshots there (`interface_tour`,
@@ -103,14 +107,19 @@ route of a second walkthrough to its ending; 果てしなく青い has a
 `routes_of_the_walkthrough` of its own, and so has Snow Radish
 Vacation, whose tests save the uniform select, the title, a choice, the
 map, every scene of the replay list, the opening, the staff roll and its
-history). `TCD3_ROUTE` and `ADV3_ROUTE` name the one route to play.
+history; サマー・ラディッシュ・バケーション！！ has one as well, and
+`summer_radish_interface_tour`, while its own tests save the prologue to
+`SUMMER_RADISH_SHOTS`). `TCD3_ROUTE` and `ADV3_ROUTE` name the one route
+to play.
 `each_game_is_claimed_by_one_backend`
 checks that every installed game is recognised by its own backend only.
 
 ```sh
 ADV2_GAME_DIR="/path/to/PMAILDVD" LPP_GAME_DIR="/path/to/LPONPON" \
 TCD3_GAME_DIR="/path/to/AO_VO" ADV3_GAME_DIR="/path/to/SNOWRADISH" \
-MAINSYSTEM_GAME_DIR="/path/to/PlentyOfPretty" cargo test
+MAINSYSTEM_GAME_DIR="/path/to/PlentyOfPretty" PBOX_GAME_DIR="/path/to/PBOX" \
+SUMMER_RADISH_GAME_DIR="/path/to/SummerRadish1.1" \
+cargo test
 ```
 
 CI runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
@@ -201,9 +210,46 @@ each ending's staff roll with the heroine's memories.
 answers its title. The original title screen is laid out as in the
 original: its variant, its hover pictures, "Load" only with a save and
 "Extra" once unlocked, appearing through the original's wipe and pause.
-VNRevival adds a way to change its style (the variant). Its load button opens VNRevival's load screen and
-its extras open VNRevival's, which replace the original's extras menu
-(`sys d0`–`d2` and `d4`, the only engine functions not implemented).
+VNRevival adds a way to change its style (the variant). Its load button opens VNRevival's load screen.
+Its extras button runs `extra.obj` as the original does (D35): the
+extras menu (`sys d4`, `0x41e9f0`: `OMAMENU00`, a cross-fade, then 500
+ms before it takes input), the CG mode (`sys d1`, `0x405390`) and the
+recollection mode (`sys d2`, `0x42a4c0`), in
+`crates/vnr-adv2/src/omake.rs`. The last two are one screen over
+different tables: eight tabs in two rows, twelve thumbnails a page,
+track 21, closing through wipe `0x215` to black. The CG mode lists the
+pictures of the gallery table (`0x436360`) with the number of their
+variants seen below each, starts on the first tab each time, and shows
+the variants seen of a picture picked, each faded in until any input
+(`hiro17` is `hiro17d` then `hiro17u`). It leaves out `hiro29` and
+`hiro30` below patch level 2 (the digit of `SCRIPT.DAT`'s first byte,
+0 on the DVD). They find the button under the pointer
+in their `.MAP` (read top-down, as `0x419f80` does) and take the
+original's keys; a right click is Escape there. A scene picked goes
+back to `extra.obj` with variable 12489 set, which opens the
+recollection mode on the same tab and page; *Scene list* in the pause
+menu does the same early, and no save is made meanwhile. Rinn's tab
+needs system flag `0x10e`.
+
+The music mode (`sys d0`, `0x41d810`) lists 23 tracks with no unlocking
+(24, on `musmode00d`, with system flag `0x102`), each row a button of
+its own over `MUSMODE00.MAP`, whose values 25–30 are the exit and the
+player: next, play/pause, stop, previous, repeat (Down, Enter, Space,
+Up, Tab; repeat starts on and stops the music, as next and previous
+do). One click picks a row, a second plays it. It stops the music when
+it opens, flips flag `0x103` (dial `musmode28a` or `28b`) and waits
+500 ms; a pressed button shows for 100 ms before the screen is drawn
+again. Its loop turns every 2 ms: every 220 turns it blinks the play
+lamp while paused, or turns it off once a track has ended. Each turn
+the scope (`0x41de80`, 184 × 72 at 433, 179, drawn on the window)
+halves its pixels and lights, per column, the row
+`36 ± 2·(Δ/1820)` of the step between two samples of the music one
+turn apart. Its tracks are not marked heard. Closing it stops the
+music and wipes `0x215` to black.
+
+The gallery's variant flags (`0x200 + 20·i + k`) count from 0, as
+`0x406540` sets them. Up to 1.3.0 VNRevival counted them from 1; its own
+`system.sav` files without flag `0xFFF` are moved down once when opened.
 
 VNRevival keeps the same records across playthroughs as the original
 (`system.sav`, imported from the original's `SAVE/SAVEFL99.SAV` the
@@ -215,9 +261,8 @@ JSON format: saves made with the original game are not read.
 Every engine function the scripts call is implemented, and each one
 has been checked against its handler in `PMAIL.EXE` (the addresses are
 in the table at the top of `crates/vnr-adv2/src/game.rs`); none rests
-on guesses from the scripts alone. The only ones left out are the
-original's extras menu (`sys d0`–`d2` and `d4`), which VNRevival's
-replaces. Pure Mail is as close to the original as VNRevival makes it;
+on guesses from the scripts alone. Pure Mail
+is as close to the original as VNRevival makes it;
 the known differences are deliberate or invisible:
 
 - VNRevival's own load, save, extras and options screens, and its own
@@ -297,12 +342,19 @@ screens: the title, the map (with the stamina gauge, which blinks from
 the last map's value to the new one before the map takes input), the
 heart menu (and the picture of it each phone call shows) and the staff
 roll. The original's option settings (`ConfigNN`: PonPon
-mode, per-heroine pictures, voices) are VNRevival's game options.
+mode, per-heroine pictures, voices) are VNRevival's game options; as in
+the original's settings dialog, さつき's and キリシマ's switches are listed
+only once the global flags `f4007` and `f4008` are set. A save is
+labelled with the chapter the original's save dialog shows for `b20`
+(プロローグ, 初日 … 七日目, エピローグ).
 
 The text looks as in the original while it fits and high contrast is
 off: the message window is the bottom of the scene darkened, with its
 soft top edge (`Config17`, `Config18`), the speaker's name and the text
-where the original puts them and the winged mark of `MESICON.ICON`
+where the original puts them, the text's black shadow two pixels right
+and one down (`Config19`, drawn by `Text_DrawGlyph` `0x4172d0` for the
+window, the log and the choices alike) when the edge setting is the
+shadow, and the winged mark of `MESICON.ICON`
 waiting for a click; the choices are rows of the scene darkened and
 tinted blue (new) or green (taken before); the message log (the wheel
 up, or the history item of the pause menu) shows the pages over the
@@ -318,14 +370,14 @@ alone, and playing every route of the tests reports no unknown command.
 Large PonPon is as close to the original as VNRevival makes it; the
 known differences are deliberate:
 
-- VNRevival's own load, save, extras and options screens (the original
-  title's buttons and `name_dialog` open them), and its own save
+- VNRevival's own load, save and options screens (the original
+  title's load button and `name_dialog` open them), and its own save
   format.
 - The music plays through a General MIDI SoundFont, not the sound
   card's synthesizer the original relied on.
-- Line breaking follows VNRevival's rules: wrapped lines are not spread
-  to the window's width, and the text edge is the player's setting
-  (the original's `Config19` is a shadow, which is one of them).
+- Lines break where VNRevival's font reaches 656 px, with its own
+  kinsoku rules; a line broken there is spread to that width as the
+  original spreads it.
 - Speaker plates are shown without their 【】, and a page too tall for
   the original window (larger text sizes) gets VNRevival's box.
 
@@ -334,12 +386,23 @@ original running; a difference found by playing both side by side is
 a bug.
 
 "New game" answers the title at once; the original title can be chosen
-too, and its load and extras buttons open VNRevival's. The gallery,
-music room and scene list are read from the original's extras scripts
-(`CGMODE`, `BGMMODE`, `HMODE`). The global flags (`f1024` and up) and
+too, and its load button opens VNRevival's load screen. Its おまけ leads,
+as in the original, to `title_menu 1` and the original's extras scripts:
+`CGMODE` with the engine's CG gallery (`cg_mode`, `0x4023a0`, in
+`gallery.rs`: the 5 × 4 pages with the unlock table at `0x421090`, the
+arrow keys and the wheel of `0x4010f0`, the slideshow of four seconds a
+CG that a click ends), `BGMMODE` and `HMODE` on the original's choices.
+A scene `HMODE` called can be left from the pause menu (*Scene list*):
+the script goes on after its `call_script`, with the music stopped and
+the screen black, as the scene's own end leaves them. VNRevival's
+gallery, music room and scene list are read from the same scripts. The global flags (`f1024` and up) and
 the count of playthroughs finished (`b21`, which キリシマ's events need)
 are kept across playthroughs in `global.json`, imported the first time
 from the original's `SAVEDATA` folder. Saves are VNRevival's own format.
+
+`the_titles_extras_are_the_originals` opens the original's おまけ: the
+gallery's pages, a CG and back, the slideshow and its end, and a scene
+of the H mode left for its list.
 
 `follows_the_guide` plays the five-heroine chart of a published
 walkthrough from the title to its ending: every heroine's epilogue and
@@ -382,15 +445,23 @@ negative); music, effects and voices on the engine's 24 sound slots,
 with loops and fades (Ogg Vorbis, with its loop points); and the
 original's screens: the title with its three bookmarks and the season
 select, the settings screen (`CONF`), the history (`REC`), the save and
-load notebooks, the extra story's menu and the opening movie (MPEG-1,
-decoded by VNTools-rs's `mpeg1`). The gallery, scene replay and music
-room are read from what `OMAKE` sets up (`SET_GM`, `SET_MM`, `SET_SM`).
+load notebooks, the extra story's menu, the opening movie (MPEG-1,
+decoded by VNTools-rs's `mpeg1`) and the extras the title's 閲覧, 回想
+and 鑑賞 open (`omake.rs`, `0x405ce0`): the CG gallery by part of the
+year, with the wide `GRP42` scrolling to its end and back; the memories
+by heroine, the title coming back to the same page when one ends; and
+the music room with its play, pause, stop, previous and next, going on
+to the next track when one ends. VNRevival's gallery, scene replay and
+music room list the same things, read from what `OMAKE` sets up
+(`SET_GM`, `SET_MM`, `SET_SM`).
 
 What outlives a play-through, as in the original's `SAVE/SYSTEM.DAT`
 (imported from it the first time), is kept in `system.json`: the three
 bookmarks with what each season decided, the `Z` flags and `SYS`
 variables, the settings block, the CGs seen, the lines read and the
-scenes finished. Saves are VNRevival's own format.
+scenes finished (the original keeps them as numbers made from the
+label, which the import turns back into label names). Saves are
+VNRevival's own format.
 
 Every command the scripts use is implemented, and each one has been
 checked against its handler in `AO_VO.exe` (the addresses are in
@@ -406,7 +477,13 @@ deliberate:
   auto mode, window opacity, skipping unread text, waiting for the
   voice) are VNRevival's, shown and changed on both screens; F2, F3, F4
   and the pause menu open VNRevival's screens, the cockpit and the title
-  the original's.
+  the original's. The extras are there twice too: the title's buttons
+  open the original's, the interface's menu VNRevival's.
+- A memory picked in the original's extras can be left from the pause
+  menu (*Scene list*), back to its page; the original has no way out
+  but its end.
+- *Unlock this game's extras* opens the original's gallery, memories
+  and music room too, as it does VNRevival's.
 - The opening movie plays the first time the original title is shown,
   not before VNRevival's menu; the scene list plays it too.
 - A page too large for the original window (larger text sizes, or a
@@ -460,6 +537,13 @@ title (`sys d5`), the uniform select (`sys dc`), the map with the day,
 the clock and the heroines (`sys db`), the falling snow of the opening
 (`sys dd`) and of the staff roll (`sys df`), and the history
 (`FUN_004062a3`).
+
+The getter's indices that the original answers from engine state, not
+from the flag block, are answered the same way: `0x1e`–`0x23` and
+`CharNN_Cg` from `OF_ADV3.INI` (with the EXE's defaults), so the scripts
+take the `stkgr5*` sprites and 萌葱's and 浅葱's `H` events as the
+original does with the shipped INI. Full screen (index 2) and a Large
+PonPon install without its `MAIN.EXE` (index 7) read 0.
 
 What outlives a play-through is kept as the original keeps it and
 imported from its files the first time: the global flags
@@ -543,9 +627,19 @@ modules; the manga symbols of `GObj_Manpu` (`MANP` sequences with their
 rests and changes); the mouths of the event pictures and sprites
 (`GObj_SubAnime`), moved every 125 ms through the original's pattern
 while the voice is louder than its threshold; the opening movie
-(`OPEN.avi`, Indeo 5 with Microsoft ADPCM sound); the original's title
+(`OPEN.avi`, Indeo 5 with Microsoft ADPCM sound), with the pointer
+hidden while it plays as `Movie.mod` does; the original's title
 (the logo with its voice once the game is finished, the cover, the menu
-of `menu.TEXB` and its extras submenu); the original's backlog
+of `menu.TEXB` and its extras submenu); the original's CG, sound and
+recollection modes, which the submenu opens (`omake`: `FUN_10001410`,
+`FUN_10004ce0` and `FUN_10003850`, each a background and the pieces of
+a `.TEXB` sheet from the tables in `scrth.dll`, with their fades; a
+scene replayed there comes back to the recollection mode, as
+`0x10010036` does); the original's option screen, which おぷしょん
+and the window's OPTION tab open (`setup`: state 0x118, `FUN_10015130`
+and `FUN_10014c20`; `op_back.BGD` with the pieces of `OPTMENU.TEXB`
+from `0x10043808`, the rows of `0x10043ec8`, a second's cross-fade in
+and out, the game waiting under it); the original's backlog
 (`backlog`, states 0xc8 and 0xc9: the scene under black at half
 opacity, the entries laid out around the current one as `FUN_10012990`
 does, in their characters' colours, and the bar of `BKLOG.TEXB` with
@@ -579,11 +673,26 @@ known differences are deliberate or not yet settled:
 - VNRevival's own save format; the original's saves (`SISGOnn.BIN`)
   are not read.
 - The original title only shows with *At start* set to it. Its
-  つづきから, おぷしょん and the extras submenu open VNRevival's load,
-  settings and extras screens, and so does the window's OPTION tab: the
-  original's own save, option and extras screens are not drawn. Its
-  BACKLOG tab opens the original's backlog, except with high contrast
-  on, which gets VNRevival's history.
+  つづきから opens VNRevival's load screen: the original's own save
+  screen is not drawn. Its BACKLOG tab opens the original's backlog,
+  except with high contrast on, which gets VNRevival's history.
+- The option screen shows and sets VNRevival's settings where both have
+  one: the volumes (a step `k` sets the level `2k`, as the original sets
+  `k × 20`, so its MAX is 8 of 10; a key moves 2.5 levels, as its 25),
+  文字表示速度 and 自動送りの待ち時間 (おそい, ふつう and はやい set the
+  levels 1, 5 and 10, and show levels 0–2, 3–7 and 8–10; the original
+  stores 100, 50 and 0 ms of `MESSPEED`, and 3000, 1500 and 0 ms of
+  `MESAUTOTIME`, whose left key adds 1000) and 画面サイズ (full
+  screen). 画面切替速度 is `CGWIPESPD` (1000, 500, 0), kept in
+  `options.json`. 詳細設定画面へ, which opened the setup program's
+  dialog, opens VNRevival's settings.
+- The keys of the extras' screens move as the original's do, and Enter
+  picks what they are on, as a click would; the original's Enter only
+  opens a CG. The recollection mode's left key looks for the previous
+  heroine by system bit, as its buttons do (the original reads the game
+  flags of the same numbers there, and loops for ever when none is set),
+  and its right key starts from the first slot (the original's starts
+  from a heroine's button, 0xf).
 - The backlog's keys are read from `InputKeybord.mod` by index, which
   was not followed into that module: VNRevival gives them the up and
   down arrows, Page Up and Page Down (and left and right), Enter or
@@ -599,12 +708,11 @@ known differences are deliberate or not yet settled:
 - How a mask wipe's progress runs over its time is computed in floating
   point the decompiler loses; it is taken to run from 0 to
   `128 + (128 >> s)` so that the last pixels finish at the end.
-- The original has no mouse pointer of its own (only the system
-  arrow); its `Movie.mod` hides the pointer while the opening movie
-  plays, and VNRevival leaves it visible.
 - 春瑠's first recollection is listed twice in the original's table (the
   same scene, with two thumbnails); VNRevival lists it once. 冬乃's
   fourth has no thumbnail, as in the original: her sheet holds three.
+  The interface's list starts with the opening movie (under the title's
+  cover), which the original's recollections do not have.
 
 The behaviour comes from reading the program, not from traces of the
 original running; a difference found by playing both side by side is
@@ -620,8 +728,222 @@ walkthroughs: two of 郁子's choices that belong to 冬乃's route, and
 sets her count to 美織's plus one (`730mi`), and her ending then never
 comes. `the_staff_roll_runs_to_the_logo`, `every_scene_replays_to_its_end`
 and `every_gallery_picture_and_track_is_there` check the rest of the
-extras and the ending, and `the_backlog_shows_the_history` the
-backlog.
+extras and the ending, `the_titles_extras_are_the_originals` the
+original's extras screens, `the_option_screen_is_the_originals` its
+option screen, and `the_backlog_shows_the_history` the backlog.
+
+## ぷれじゃ〜ボックス: what is implemented
+
+ぷれじゃ〜ボックス runs on build 201 of OverflowADV2 (`pleasure.exe`,
+`OF_ADV21.INI`): the same bytecode and picture formats as Pure Mail, but
+packs in another layout, sound at 22 050 Hz, MIDI music beside the
+recorded one, and a function table of its own (125 ids, with the quiz,
+the typing game and their menus). VNTools-rs's `overflow-adv2` reads it,
+and its `FORMATS.md` documents the build in its "Build 201" sections.
+`vnr-pbox` uses `vnr-adv2` as a library (the script machine,
+transitions, characters, movies, the history's layout) and
+`vnr_adv3::text` for the text layout, which `pleasure.exe` shares with
+`OF_ADV3.EXE` (D13, D17). Its engine stops with a request wherever the
+original waits, and the session and the headless tests answer it (D14,
+D15). `PBOX_GAME_DIR` points the tests at the game.
+
+Implemented: every engine function the scripts call, each one checked
+against its handler in `pleasure.exe` (`game.rs` lists all 125; the ones
+no script calls are reported once if they ever run). The scene (the
+backgrounds, characters with their mouths, the mouths of the background
+pictures, pop-ups, labels, the PC clock and the oden stall's `.sanm`
+animation); sound at the pack's rate, music as MIDI through the
+SoundFont or recorded (`BgmType` in the INI, or *Settings → Game*);
+the message windows of all ten styles with their pictures, buttons,
+paging and click-wait marks; the choice windows of both looks with the
+records of what was picked; the transitions the scripts and the program
+use (cut, fade, Pure Mail's pattern and morning wipes, the quiz's mosaic
+cross-fade, the `OVERFLOW.ALPM` blend); the movie of the start menu
+(Indeo 5); the staff roll. The game's own screens are drawn from its
+pictures as the program builds them (`screens/`): the greeting and the
+start menu with its previews, the side story's title, the staff room,
+the after-stories' switches, the quiz (title, opponents, options, the
+round with its lamps, continue) and the typing game (title, menus,
+lesson boards, options, VS screens, the round with its guide, gauges and
+remarks, continue, the score sheets). The typing game reads keys by
+their position on a JIS keyboard through the program's own table, for
+romaji and kana input alike (D18). The history is the original's
+(`0x405260`): `PushTraceRecord`'s records laid out again from the
+script text with its markup, with the bar, keys and dragging of Pure
+Mail's.
+
+What outlives a play-through is kept as the original keeps it and
+imported from its `SAVE` folder the first time: the flags
+(`SAVEFL99.SAV`), and the read and choice records (`SAVERD99.SAV`,
+`SAVESW99.SAV`) while `SAVETM99.SAV` says they belong to the same
+scripts, as the original checks. The flags are written back where the
+original writes them (at the start of `sys 54`, `96` and `d5`), not on
+every change. Saving follows the original's save points: a message or
+a choice of a story after `sys 13`, never on the menus or in the
+games. The voice switches, the per-character switches and the
+minigames' options come from `OF_ADV21.INI`; the options the quiz and
+typing screens change are kept in `options.json`, as the original keeps
+them in its INI. Variable 0x15 tells the scripts whether the window
+fills the screen, from VNRevival's full-screen setting.
+
+The original keeps Pure Mail's CG and music modes, but no script calls
+them and their pictures are not in the packs; VNRevival's extras hold
+the wallpapers of the `OMAKE` folder, event pictures from the scripts
+and the music table `sys 70` plays from, recorded as VNRevival plays
+them (D19). The desktop wallpaper `sys 1c` would install is only added
+to the gallery.
+
+The scene list is VNRevival's too (D21, `extras::SCENES`): the 32
+scripts that show an event picture (`usr 89`), each played from its
+start with the flags as they are, until its first `sys 10` (the next
+script), which goes back to the extras. A scene opens once any variant
+of its picture is in the gallery. While it replays nothing can be
+saved, `sys 54`, `96` and `d5` write no flags, and the flags are put
+back as they were when it ends.
+
+The known differences are deliberate or not yet settled:
+
+- VNRevival's own save format. The original's save slots
+  (`SAVESY*.SAV`) are not read, and where the original saves the last
+  message's point (at a click wait, or on one of the stories' screens)
+  VNRevival does not offer saving.
+- Alt+Enter switches the window without changing the full-screen
+  setting, so variable 0x15 keeps the setting's value until the setting
+  itself changes.
+- The original's history opens whenever a message or a choice waits,
+  also where there is no save point (the greeting, the menus'
+  messages), and so does VNRevival's here; with high contrast on it is
+  VNRevival's history.
+- The text is typed at VNRevival's text speed and drawn in the font
+  chosen there; translated text is laid out without markup, and
+  translated typing words are typed letter by letter (D20).
+- A click on the boot animation (`osboot`) jumps to its last frame; the
+  original fades to it.
+- The score list of the typing game keeps ten totals; the original
+  writes an eleventh over its count, which is not modelled.
+- `OF_ADV21.INI`'s `FaceAnime` is not followed (mouths always move), and
+  the typing game's continue screen clears to black where `MesBackCg`
+  would darken it.
+- 114 voice names in the scripts are not in `VOICE.DAT`; the original
+  plays nothing for them, and so does VNRevival. The Indeo 3 copy of the
+  movie is not read: `sys 35` plays the Indeo 5 file.
+- The game has no opening movie, so the scene list does not start with
+  one as in the other games. Its only movie (`kn01`, played from the
+  start menu) is a teaser for Overflow's next game, KIDNAP, which was
+  never released; it is left to the start menu.
+- The quiz's bubble (`QFUK`) is tinted by the message window's colour
+  as it loads (`0x420af0`), so it is blue by default; the question's
+  number is drawn on the question's first row, since `0x436850` takes
+  the number's x with the question's y. With a font other than
+  ＭＳ Ｐゴシック the number and the answers' labels are wider, so the
+  question starts further right than in the original.
+
+The behaviour comes from reading the program, not from traces of the
+original running; a difference found by playing both side by side is
+a bug.
+
+`every_ending_is_reached` (`tests/endings.rs`) plays the side story by a
+published walkthrough, three routes to its happy and bad endings, beats every
+opponent of the typing game (losing each one's first match and going
+on with a continue) and of the quiz (in eight orders, and a game over),
+takes the lessons, opens every after-story mask, the staff room, the
+extras guide with both screen modes and the greetings at four hours of
+the day, and then checks that every message the scripts can show was
+shown, except the few no path reaches. `every_scene_replays` plays each
+scene of the extras to its end and checks that it shows its picture and
+leaves the flags as they were. The session's tests check the
+screens, windows, transitions, saves, translations and history, and
+`pbox_interface_tour` (in `vnrevival`) shoots the interface.
+
+## サマー・ラディッシュ・バケーション！！: what is implemented
+
+サマー・ラディッシュ・バケーション！！ Ver1.1 runs on a later MainSystem than
+妹でいこう！: the packs, pictures and INI files are read the same way, but
+the scripts are XML, run by `SCRIPT.mod`, and the functions they call are
+registered by `.sdll` modules (`Graphic`, `Message`, `Engine`,
+`EasyTitle`, `EasyOmakeMode`, `NameEntry` and the game's own
+`SummerRadish.sdll`). VNTools-rs's `overflow-mainsystem` reads the XML
+scripts, the UTF-16 profiles and the saves, and its `FORMATS.md`
+documents every function with the modules' addresses.
+`vnr-summer-radish` uses `vnr-mainsystem` as a library for the packs, the
+message pen, the mask wipes and the mouths (D24), and runs the scripts on
+a machine of its own (`vm.rs`: values, `GLOBAL`, `GSCRIPT` and `LOCAL`
+variables, calls and jumps between files) at 800 × 600.
+
+Implemented: all 28 functions the scripts call. The scene of
+`Graphic.sdll`: backgrounds, event pictures with the hair and uniform
+suffixes, characters in their places and the added pictures by slot,
+`WIPE` with its colour and mask wipes, the mouths of `LOADADDCHAR` moved
+by the voice. The message window, name plates, choices, the window's
+buttons (quick save among them) and its marks, as `MESSAGE.INI` lays
+them out for `Message.sdll`. Music with its intro before the loop, sound
+effects and voices, with each character's voice switch. The title of
+`EASYTITLE.INI` with its two pages, the warning, the logo of the last
+ending and the opening movie (`summer_op.mpg`, MPEG-1). The hero's names
+(`NAMEENTRY`, `SETDEFAULTNAME`, written into the text by
+`ExpandPlayerNames`). The uniform select, the three maps with the faces
+of who is where, the shop pictures of `BYTEVIEW` and `TOPLADY`, from
+the tables of `SummerRadish.sdll`. The CG, sound and replay modes of
+`EasyOmakeMode` from `CGMODE.INI`, `SOUNDMODE.INI` and `REPLAYMODE.INI`,
+the last running each scene nested as the original does, with its locals
+and history put back afterwards. The staff roll, which is the plain
+pictures and waits of `ENDING`.
+
+The game is recorded as `SCRIPT.mod` records it: a list of steps with
+checkpoints. A save is that list in the bytes of a
+`LOCALnnnn.DAT`, and loading runs the scripts again from the last
+checkpoint without showing anything (D25), which also brings back the
+history. The same steps give *Previous choice* and going on from a line
+of the history (D33). `GLOBAL.DAT` (the globals, the messages read and the
+choices taken) keeps the original's format and is copied from its `SAVE`
+folder the first time (D31); the original's own `LOCALnnnn.DAT` saves are
+listed on the load screen and can be loaded, never written. The voice and
+hair switches of each character start from `CONFIG.INI` and the
+original's `SAVE\SMRADISH.INI` and are kept in `options.json`; with the
+original fonts, each character speaks in their own (D34). Translations
+are PO files keyed by the number of each `STR` constant, exported by
+`vntools mainsystem text`.
+
+Every function has been checked against its handler in the modules. The
+known differences are deliberate:
+
+- VNRevival's pause menu in place of the original's right-click menu
+  (`PopupMenu.sdll`), and VNRevival's save, load and settings screens in
+  place of the original's Windows dialogs (D30). The CG mode's pictures
+  and a uniform being looked at still leave with the right button.
+- A text longer than the window waits for a click and goes on on the next
+  page, where the original scrolls it up (D26); at the default look only
+  one message is that long.
+- The window is opaque and the text has no shadow by default, as the
+  original; the window opacity setting can only make it lighter (D27).
+- The opening movie fills the screen in a window too, and the names are
+  asked for on the interface's options screen in place of the Windows
+  dialog; they can also be changed during a game (D28, D32).
+- Going on from a line of the history does not ask first, since it is a
+  button of its own on the line (D33).
+- The interface's scene list shows a picture of each scene (one it shows,
+  from a table in `extras.rs`): the original's replay mode has only
+  buttons with their names. The list starts with the opening movie
+  (under the title's picture), which the original's replay mode does
+  not have, as for the other games.
+- 93 voices that six scripts ask for are not in the game; nothing plays
+  in their place.
+
+The behaviour comes from reading the program, not from traces of the
+original running; a difference found by playing both side by side is
+a bug.
+
+`routes_of_the_walkthrough` (`src/game/tests.rs`) plays the routes of
+`tests/data/routes.txt`, a published walkthrough of 12 routes plus one
+for 理奈 and 理央's ending, which the walkthrough lacks, each on a new
+game in a thread of its own. Together they reach endings 0 to 7, open
+all 19 scenes and every picture of the CG mode, and check who the map
+shows at each visit. `every_scene_plays_to_its_end`,
+`the_gallery_and_the_music_are_complete`, `the_staff_roll_plays`,
+`saves_and_loads`, `the_player_goes_back`, `original_saves_open` and
+`plays_a_translation` check the rest; `vm/tests.rs` plays 60 whole games
+and replays a save from any step.
+`summer_radish_interface_tour` (in `vnrevival`) shoots the interface.
 
 ## Working on VNTools-rs at the same time
 

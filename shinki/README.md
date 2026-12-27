@@ -1,8 +1,8 @@
 # VNRevival for ShinkiEMU
 
 The `main` branch follows [Yamato6/VNRevival](https://github.com/Yamato6/VNRevival).
-The `shinki` branch starts at upstream f0b738adbc373a694d81fdcdf9bc81a470c226bd
-(version 1.1.0). It builds one native ABI v4 package named `VNRevival`.
+The `shinki` branch includes upstream 76ff308fc4c97952b50e35e0de76e7e8f6829291
+(version 1.4.0). It builds one native ABI v4 package named `VNRevival`.
 A package is a candidate until a reviewed release is published and cataloged.
 
 | Implementation | Engine family |
@@ -14,7 +14,7 @@ A package is a candidate until a reviewed release is published and cataloged.
 | `shinki.topcat-tcd3.vnr` | TOPCAT TCD3 |
 
 The immutable ABI directory gives each implementation its own describe, probe
-and open callbacks. Explicit choices only try the selected VM. Automatic
+and open callbacks. Explicit choices only try the selected family. Automatic
 selection rejects ambiguous matches. The adapter keeps the upstream shell,
 VM and save format. The original family and script digest still identify
 the save directory under VNRevival/shinki. The Web worker uses the same game
@@ -38,7 +38,7 @@ node worker-test.mjs
 python verify.py target/debug/shinki_emu_vnrevival.dll
 ```
 
-The preparation script copies the five engine crates and their shared runtime
+The preparation script copies the seven engine crates and their shared runtime
 to ignored build inputs. It resolves VNTools-rs through the pinned submodule
 and uses scalar sharpening in the single-threaded browser experiment.
 The native release plan lists six standalone targets and two signed-host
@@ -60,3 +60,24 @@ See LICENSE-ShinkiEMU-MIT. The linked SDK is GPL-3.0-only. The adapter build
 uses the GPL-3.0-only terms in LICENSE. The CoreKit and VNTools-rs submodules
 pin the SDK, fallback Noto Sans JP font and format readers. The build includes
 their license notices, including the font's OFL.
+
+## Upstream v1.4.0 detection and checks
+
+VNTools-rs 4d269ed580b5f115ab9cda73145c9e89eda00f16 matches the upstream lock.
+Two additional backend owners share existing family IDs on both hosts.
+
+* overflow-adv2: OF_ADV21.INI and PACK/SCRIPT.DAT with the Adv201 layout
+  (8-byte inverted trailer and 32-byte index rows) identify the older build.
+  Require a parsed OBJ and reject conflicting ADV2/ADV3/MAINSYS markers.
+  Pleasure Box uses the ADV2 machine with its own command handlers.
+* overflow-mainsystem: PROPERTY.CNF plus module/SCRIPT.mod and SCRIPT.CMP
+  under PackFolder (default PACK). Require a parsed XML script. ScriptSystem.mod
+  conflicts with the XML marker. Summer Radish Vacation!! uses the XML VM
+  and upstream title, CG, scene replay and music screens. The older SCR
+  backend remains separate. INI, GRAPHIC, SOUND and VOICE CMP are companions.
+
+These are detection candidates for Manager. No title string is required.
+With original media, open the title via the selected family and verify
+CG visibility, replay return and music transitions with isolated saves and
+a clocked null audio sink. Upstream tests and ABI checks do not establish
+game compatibility. No qualifying original sample was available locally.

@@ -9,6 +9,8 @@ name="shinki_emu_vnrevival"
 crate-type=["cdylib","rlib"]
 
 [dependencies]
+vnr-pbox={path='linked/crates/vnr-pbox'}
+vnr-summer-radish={path='linked/crates/vnr-summer-radish'}
 shinki-emu-abi={path="corekit/Source/FamilyApi/shinki-emu-abi"}
 shinki-emu-sdk={path="corekit/Source/SDK/shinki-emu-sdk",default-features=false,features=["runtime"]}
 vnr-core={path="linked/crates/vnr-core"}

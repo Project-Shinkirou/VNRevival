@@ -197,6 +197,13 @@ impl Machine {
         self.halted = false;
     }
 
+    /// Drops the stack and the logged strings, to leave a script from
+    /// anywhere (even inside a function) for another.
+    pub fn clear_stack(&mut self) {
+        self.stack.clear();
+        self.log.clear();
+    }
+
     /// The state needed to resume later; scripts are referred to by id.
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
@@ -300,6 +307,16 @@ impl Machine {
             return None;
         }
         self.scripts.get(&value.script())?.text(value.low())
+    }
+
+    /// Whether the string a [`Kind::Text`] value points at is shown
+    /// translated: a translation gave it a text of its own.
+    pub fn translated(&self, value: Value) -> bool {
+        value.kind() == Kind::Text
+            && self.scripts.get(&value.script()).is_some_and(|s| {
+                let index = value.low();
+                s.text(index) != s.original_text(index)
+            })
     }
 
     /// The number a value stands for: numbers are sign-extended 16-bit,

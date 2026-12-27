@@ -41,7 +41,11 @@ pub(super) struct Picker {
 }
 
 pub(super) fn add_rect() -> Rect {
-    Rect::new(690, 50, 240, 48)
+    Rect::new(500, 50, 230, 48)
+}
+
+pub(super) fn about_rect() -> Rect {
+    Rect::new(746, 50, 184, 48)
 }
 
 /// "Add a game" in the middle of an empty library.
@@ -233,6 +237,8 @@ impl Shell {
                         || (lib.games.is_empty() && empty_add_rect().contains(at))
                     {
                         actions.push(Action::Push(self.picker_screen()));
+                    } else if about_rect().contains(at) {
+                        actions.push(Action::Push(Screen::About { focus: None }));
                     } else if settings_rect().contains(at) {
                         actions.push(Action::Push(Screen::Settings {
                             tab: 0,
@@ -371,6 +377,7 @@ impl Shell {
         let add = self.strings.get("library.add").to_string();
         ui::primary_button(canvas, f, add_rect(), &add, add_rect().contains(mouse));
         for (rect, key) in [
+            (about_rect(), "menu.about"),
             (settings_rect(), "menu.settings"),
             (quit_rect(), "menu.quit"),
         ] {

@@ -31,6 +31,8 @@ use crate::ini::Ini;
 use crate::manpu::{self, Anim, Kept};
 use crate::message::{self, Art, Button, Look, Message, Pace, Pen, State};
 use crate::movie::Movie;
+use crate::omake::{self, Omake};
+use crate::setup::{self, Setup};
 use crate::stage::{self, Base, CENTRE, Figure, LEFT, Placed, RIGHT, ScreenMouth, Stage};
 use crate::title::{self, Item as TitleItem, Menu};
 use crate::vm::{Flow, Host, Library, Machine, Snapshot, Stop, Value};
@@ -64,11 +66,11 @@ const FLAG_RESULT: u32 = 33;
 /// each time the mouths move, past [`MOUTH_MS`] since the last
 /// (`FUN_10009a70`), frame 0 while the voice is quieter than
 /// [`MOUTH_LEVEL`] (`FUN_1001b070`).
-const MOUTH_PATTERN: [usize; 16] = [2, 1, 2, 0, 1, 2, 1, 0, 2, 1, 2, 0, 1, 0, 1, 0];
-const MOUTH_MS: u64 = 125;
-const MOUTH_LEVEL: u16 = 0x40;
+pub const MOUTH_PATTERN: [usize; 16] = [2, 1, 2, 0, 1, 2, 1, 0, 2, 1, 2, 0, 1, 0, 1, 0];
+pub const MOUTH_MS: u64 = 125;
+pub const MOUTH_LEVEL: u16 = 0x40;
 /// How much of the voice ahead [`MOUTH_LEVEL`] is measured over: 10 ms.
-const MOUTH_WINDOW: usize = 441;
+pub const MOUTH_WINDOW: usize = 441;
 /// `Ending` (`FUN_10002980`): each card and picture stays 18.25 s,
 /// its 2 s cross-fade included; the last is held 4 s more, then the
 /// screen and the song fade out in 1 s.
@@ -89,6 +91,11 @@ const CHOICE_STEP: i32 = 0x40;
 const CHOICE_TEXT: Color = Color::rgb(0xc0, 0xc0, 0xc0);
 const CHOICE_LIT: Color = Color::rgb(0xb0, 0xff, 0xff);
 const TRANSLATION_OPTION: &str = "translation";
+/// The opening movie, in the game's folder.
+const OPENING_MOVIE: &str = "OPEN.avi";
+/// The id of the opening movie in the interface's scene list, which has it
+/// first, as for the other games; the original's recollections do not.
+pub const MOVIE_SCENE: &str = "OPENING";
 
 /// One option of a `Setsel`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,9 +175,25 @@ enum Mode {
     Cover,
     /// The title's menu.
     Menu(Menu),
+    /// The original's extras ([`omake`]), and the fades to and from them.
+    Extras,
     /// VNRevival has a screen of its own open.
     Paused,
 }
+
+/// What comes once the fade of the extras is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Next {
+    Open(omake::Screen),
+    /// The title, from its cover (title state 0).
+    Title,
+    /// A scene of the recollection mode, by index in [`SCENES`].
+    Replay(usize),
+}
+
+/// The title's music fades this long once an extra is picked (title
+/// state 100).
+const EXTRAS_MUSIC_FADE_MS: i32 = 500;
 
 /// Where the logo is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,6 +266,20 @@ pub struct Engine {
     /// is kept.
     replaying: bool,
     title_art: Option<Arc<title::Art>>,
+    /// The original's extras while one is open, its pictures, what comes
+    /// after the fade under way, and whether the scene replayed came from
+    /// the recollection mode (which it goes back to, `0x10010036`).
+    omake: Option<Omake>,
+    omake_art: Option<omake::Art>,
+    omake_next: Option<Next>,
+    omake_return: bool,
+    /// The original's option screen while it is open (state 0x118), its
+    /// pictures, and its fade in or out (`true` once it closes).
+    setup: Option<Setup>,
+    setup_art: Option<setup::Art>,
+    setup_wipe: Option<(Wipe, bool)>,
+    /// Settings changed there, for VNRevival to keep.
+    changed_settings: Option<PlayerSettings>,
 
     /// The screen being built and the one shown (`0x10052ac0`,
     /// `0x10052abc`).
@@ -272,6 +309,9 @@ pub struct Engine {
     /// The manga symbols' slots.
     manpu: Vec<Option<Anim>>,
     movie: Option<Movie>,
+    /// The movie was picked in the interface's scene list: its end goes
+    /// back there.
+    movie_scene: bool,
     /// The original's backlog, while it is open, and its pictures.
     backlog: Option<backlog::View>,
     backlog_art: Option<backlog::Art>,
@@ -772,7 +812,71 @@ impl Engine {
     /// `title.BGD` and the menu.
     fn title_menu(&mut self) {
         self.present(Some(title::TITLE), Kind::Cross, title::CROSS_MS);
-        self.mode = Mode::Menu(Menu::main(self.has_saves(), self.finished()));
+        self.mode = Mode::Menu(Menu::main(self.has_saves(), self.extras_open()));
+    }
+
+    /// おたのしみ is on the title: the game was finished, or the extras
+    /// are unlocked.
+    fn extras_open(&self) -> bool {
+        self.finished() || self.player.unlock_all
+    }
+
+    /// An extra was picked (title states 0x14 and 100): the music fades
+    /// out in 500 ms and the screen to black in a second, then `screen`
+    /// opens.
+    fn leave_title(&mut self, screen: omake::Screen) {
+        self.stop_music(EXTRAS_MUSIC_FADE_MS);
+        self.present(None, Kind::ToColor(Color::BLACK), title::FADE_MS);
+        self.mode = Mode::Extras;
+        self.omake_next = Some(Next::Open(screen));
+    }
+
+    /// Draws the extras' screen, or the CG it shows.
+    fn draw_omake(&mut self, canvas: &mut Canvas) {
+        let Some(o) = &self.omake else {
+            return;
+        };
+        if let Some(name) = o.view_name() {
+            canvas.clear(Color::BLACK);
+            if let Some(p) = self.assets.picture(&format!("EVDATA/{name}.CGD")) {
+                canvas.draw(&p.sprite, p.x, p.y, 255);
+            }
+        } else if let Some(art) = &mut self.omake_art {
+            o.draw(canvas, art);
+        }
+    }
+
+    /// The extras' screen as it is now.
+    fn omake_canvas(&mut self) -> Canvas {
+        let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        canvas.clear(Color::BLACK);
+        self.draw_omake(&mut canvas);
+        canvas
+    }
+
+    /// The extras' screen goes to black in a second, then `next`.
+    fn close_omake(&mut self, next: Next) {
+        let old = self.omake_canvas();
+        let mut black = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        black.clear(Color::BLACK);
+        self.omake = None;
+        self.wipe = Some(Wipe::new(
+            Kind::ToColor(Color::BLACK),
+            old,
+            black,
+            self.frame,
+            title::FADE_MS,
+        ));
+        self.omake_next = Some(next);
+    }
+
+    /// The option screen as it is now.
+    fn setup_canvas(&mut self) -> Canvas {
+        let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        if let (Some(s), Some(art)) = (&self.setup, &self.setup_art) {
+            s.draw(&mut canvas, art, &self.player, self.ini.wipe_ms() as i32);
+        }
+        canvas
     }
 
     /// The engine's clock for the manga symbols, in ms.
@@ -895,6 +999,36 @@ impl Engine {
     fn names_in(text: &str) -> String {
         text.replace("*1", FAMILY_NAME).replace("*2", GIVEN_NAME)
     }
+}
+
+/// The input of the original's own screens (the extras, the options).
+fn screen_input(events: &[InputEvent]) -> omake::Input {
+    let mut input = omake::Input::default();
+    for event in events {
+        match *event {
+            InputEvent::MouseMove { x, y } => input.pointer = Some((x, y)),
+            InputEvent::MouseDown {
+                button: MouseButton::Left,
+                x,
+                y,
+            } => {
+                input.pointer = Some((x, y));
+                input.click = true;
+            }
+            InputEvent::MouseDown {
+                button: MouseButton::Right,
+                ..
+            }
+            | InputEvent::KeyDown(Key::Escape | Key::Backspace) => input.back = true,
+            InputEvent::KeyDown(Key::Enter | Key::Space) => input.confirm = true,
+            InputEvent::KeyDown(Key::Up) => input.dir = Some(omake::Dir::Up),
+            InputEvent::KeyDown(Key::Down) => input.dir = Some(omake::Dir::Down),
+            InputEvent::KeyDown(Key::Left) => input.dir = Some(omake::Dir::Left),
+            InputEvent::KeyDown(Key::Right) => input.dir = Some(omake::Dir::Right),
+            _ => {}
+        }
+    }
+    input
 }
 
 fn int(args: &[Value], i: usize) -> Option<i32> {
@@ -1178,6 +1312,14 @@ impl Game {
             credits_seen: false,
             replaying: false,
             title_art: None,
+            omake: None,
+            omake_art: None,
+            omake_next: None,
+            omake_return: false,
+            setup: None,
+            setup_art: None,
+            setup_wipe: None,
+            changed_settings: None,
             stage: Stage::default(),
             shown: Stage::default(),
             shown_canvas,
@@ -1197,6 +1339,7 @@ impl Game {
             music: None,
             manpu: vec![None; manpu::SLOTS],
             movie: None,
+            movie_scene: false,
             backlog: None,
             backlog_art: None,
             overlay: false,
@@ -1356,7 +1499,12 @@ impl Game {
         e.character = 0;
         e.manpu.iter_mut().for_each(|a| *a = None);
         e.movie = None;
+        e.movie_scene = false;
         e.backlog = None;
+        e.omake = None;
+        e.omake_next = None;
+        e.setup = None;
+        e.setup_wipe = None;
     }
 
     /// The game is over (state 0xe6): what it found is kept, and the
@@ -1366,7 +1514,12 @@ impl Game {
         self.engine.flags.end_game();
         self.store();
         self.reset();
-        if self.engine.replaying {
+        if self.engine.replaying && std::mem::take(&mut self.engine.omake_return) {
+            // Back to the recollection mode (`0x10010036`).
+            self.engine.replaying = false;
+            self.engine.mode = Mode::Extras;
+            self.engine.omake_next = Some(Next::Open(omake::Screen::Scenes));
+        } else if self.engine.replaying {
             self.engine.replaying = false;
             self.engine.mode = Mode::Paused;
             self.engine.event = Some(SessionEvent::ToMenu);
@@ -1386,6 +1539,10 @@ impl Game {
 
     /// The player picked `item` of the title.
     fn pick_title(&mut self, item: TitleItem) {
+        if item == TitleItem::Options {
+            self.open_setup();
+            return;
+        }
         let e = &mut self.engine;
         match item {
             TitleItem::Start => {
@@ -1397,13 +1554,13 @@ impl Game {
                 e.wipe = None;
             }
             TitleItem::Load => e.event = Some(SessionEvent::OpenLoad),
-            TitleItem::Options => e.event = Some(SessionEvent::OpenSettings),
+            TitleItem::Options => {}
             TitleItem::Extras => e.mode = Mode::Menu(Menu::extras()),
-            TitleItem::Gallery | TitleItem::Music | TitleItem::Scenes => {
-                e.event = Some(SessionEvent::OpenExtras);
-            }
+            TitleItem::Gallery => e.leave_title(omake::Screen::Gallery),
+            TitleItem::Music => e.leave_title(omake::Screen::Music),
+            TitleItem::Scenes => e.leave_title(omake::Screen::Scenes),
             TitleItem::Back => {
-                e.mode = Mode::Menu(Menu::main(e.has_saves(), e.finished()));
+                e.mode = Mode::Menu(Menu::main(e.has_saves(), e.extras_open()));
             }
             TitleItem::Exit => e.event = Some(SessionEvent::Exit),
         }
@@ -1425,11 +1582,16 @@ impl Game {
     fn input(&mut self, frame: &Frame<'_>) {
         let e = &mut self.engine;
         e.clicked = false;
+        if e.mode == Mode::Extras {
+            self.omake_input(frame);
+            return;
+        }
         let mut advance = false;
         let mut pick: Option<usize> = None;
         let mut title_pick: Option<usize> = None;
         let mut moved: Option<i32> = None;
         let mut mouse_moved = false;
+        let mut open_setup = false;
         for event in frame.input {
             match event {
                 InputEvent::KeyDown(Key::Control) => e.skipping = true,
@@ -1465,7 +1627,7 @@ impl Game {
                         Some(Button::History) => e.event = Some(SessionEvent::OpenHistory),
                         Some(Button::Skip) => e.skipping = !e.skipping,
                         Some(Button::Auto) => e.event = Some(SessionEvent::ToggleAuto),
-                        Some(Button::Options) => e.event = Some(SessionEvent::OpenSettings),
+                        Some(Button::Options) => open_setup = true,
                         Some(Button::Hide) => e.window_hidden = true,
                         None => advance = true,
                     }
@@ -1529,6 +1691,10 @@ impl Game {
             }
         }
         e.clicked = advance && !e.window_hidden;
+        if open_setup {
+            self.open_setup();
+            return;
+        }
         if let Some(i) = pick {
             self.pick(i);
         }
@@ -1538,6 +1704,208 @@ impl Game {
         {
             self.pick_title(item);
         }
+    }
+
+    /// Opens `screen` of the original's extras, fading in from black in a
+    /// second (state 1 of each).
+    fn open_omake(&mut self, screen: omake::Screen) {
+        let e = &mut self.engine;
+        let all = e.player.unlock_all;
+        let hair = e.ini.hair();
+        let seen = |n: u32| {
+            let f = PICTURE_FLAGS + n;
+            all || e.store.system.flag(f) || e.flags.flag(f)
+        };
+        let o = match screen {
+            omake::Screen::Gallery => Omake::gallery(seen, hair),
+            omake::Screen::Music => Omake::music(),
+            omake::Screen::Scenes => {
+                let heroines = (0..gallery::SCENE_HEROINES.len() as u32)
+                    .map(|i| all || e.store.system.system(100 + i))
+                    .collect();
+                let open = SCENES.iter().map(|s| seen(s.flag)).collect();
+                Omake::scenes(heroines, open, hair)
+            }
+        };
+        if e.omake_art.as_ref().is_none_or(|a| a.screen() != screen) {
+            e.omake_art = Some(omake::Art::load(&mut e.assets, screen));
+        }
+        e.omake = Some(o);
+        let new = e.omake_canvas();
+        let mut black = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        black.clear(Color::BLACK);
+        e.wipe = Some(Wipe::new(
+            Kind::FromColor(Color::BLACK),
+            black,
+            new,
+            e.frame,
+            title::FADE_MS,
+        ));
+        e.mode = Mode::Extras;
+    }
+
+    /// The extras' frame: the player's input, once no fade is under way.
+    fn omake_input(&mut self, frame: &Frame<'_>) {
+        let input = screen_input(frame.input);
+        let e = &mut self.engine;
+        if let Some(p) = input.pointer {
+            e.pointer = p;
+        }
+        if e.wipe.is_some() || e.omake_next.is_some() {
+            return;
+        }
+        let now = e.now();
+        let Some(o) = e.omake.as_mut() else {
+            return;
+        };
+        let before = o.clone();
+        let Some(cue) = o.input(input, now) else {
+            return;
+        };
+        match cue {
+            omake::Cue::Leave => {
+                if before.screen == omake::Screen::Music {
+                    e.stop_music(0);
+                }
+                e.close_omake(Next::Title);
+            }
+            omake::Cue::Cross => {
+                // A CG opens or closes through a second's cross-fade
+                // (states 0xb and 0xe).
+                let after = e.omake.replace(before);
+                let old = e.omake_canvas();
+                e.omake = after;
+                let new = e.omake_canvas();
+                e.wipe = Some(Wipe::new(Kind::Cross, old, new, e.frame, title::FADE_MS));
+            }
+            omake::Cue::Replay(i) => e.close_omake(Next::Replay(i)),
+            omake::Cue::Play(t) => e.play_music(TRACKS[t].0, 0),
+            omake::Cue::Stop => e.stop_music(0),
+        }
+    }
+
+    /// The fade of the extras is over: what comes next.
+    fn omake_step(&mut self, next: Next) {
+        match next {
+            Next::Open(screen) => self.open_omake(screen),
+            Next::Title => self.engine.cover(),
+            Next::Replay(i) => {
+                let script = SCENES[i].script;
+                if let Err(err) = self.replay(script) {
+                    eprintln!("{err}");
+                    self.open_omake(omake::Screen::Scenes);
+                    return;
+                }
+                self.engine.omake_return = true;
+            }
+        }
+    }
+
+    /// Sets `GAME.INI`'s `key`, kept in VNRevival's options.
+    fn set_ini(&mut self, key: &str, value: i32) {
+        self.engine.ini.set(key, value);
+        self.game_options.settings.insert(key.to_string(), value);
+        if key == "MANPU" && value == 0 {
+            self.engine.manpu.iter_mut().for_each(|a| *a = None);
+        }
+        self.engine.apply_ducking();
+        self.store_options();
+    }
+
+    fn store_options(&self) {
+        if let Some(dir) = &self.engine.saves_dir
+            && let Err(e) = self.game_options.store(dir)
+        {
+            eprintln!("could not save the game options: {e}");
+        }
+    }
+
+    /// The screen as the game shows it now.
+    fn game_canvas(&mut self) -> Canvas {
+        let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        canvas.clear(Color::BLACK);
+        self.draw(&mut canvas);
+        canvas
+    }
+
+    /// Opens the option screen (state 0x118) over what is shown, through a
+    /// second's cross-fade (state 1). The game waits under it.
+    fn open_setup(&mut self) {
+        let old = self.game_canvas();
+        let e = &mut self.engine;
+        e.skipping = false;
+        e.hover = None;
+        if e.setup_art.is_none() {
+            e.setup_art = Some(setup::Art::load(&mut e.assets));
+        }
+        e.setup = Some(Setup::default());
+        let new = e.setup_canvas();
+        let wipe = Wipe::new(Kind::Cross, old, new, e.frame, title::FADE_MS);
+        e.setup_wipe = Some((wipe, false));
+    }
+
+    /// The option screen's frame: its fades, or the player's input.
+    fn setup_frame(&mut self, frame: &mut Frame<'_>) {
+        let e = &mut self.engine;
+        if let Some((wipe, closing)) = &e.setup_wipe {
+            wipe.draw(frame.canvas, e.frame);
+            if wipe.done(e.frame) {
+                if *closing {
+                    e.setup = None;
+                }
+                e.setup_wipe = None;
+            }
+            return;
+        }
+        let input = screen_input(frame.input);
+        if let Some(p) = input.pointer {
+            e.pointer = p;
+        }
+        let mut player = e.player.clone();
+        let wipe = e.ini.wipe_ms() as i32;
+        let cue = e
+            .setup
+            .as_mut()
+            .and_then(|s| s.input(input, &mut player, wipe));
+        match cue {
+            Some(setup::Cue::Changed) => {
+                self.apply(&player);
+                self.engine.changed_settings = Some(player);
+            }
+            Some(setup::Cue::Wipe(ms)) => self.set_ini("CGWIPESPD", ms),
+            Some(setup::Cue::Detail) => self.engine.event = Some(SessionEvent::OpenSettings),
+            Some(setup::Cue::Leave) => {
+                // Back where it was opened from, through a second's fade
+                // (state 0x14).
+                let e = &mut self.engine;
+                let old = e.setup_canvas();
+                let setup = e.setup.take();
+                let new = self.game_canvas();
+                let e = &mut self.engine;
+                e.setup = setup;
+                let wipe = Wipe::new(Kind::Cross, old, new, e.frame, title::FADE_MS);
+                wipe.draw(frame.canvas, e.frame);
+                e.setup_wipe = Some((wipe, true));
+                return;
+            }
+            None => {}
+        }
+        let e = &mut self.engine;
+        let canvas = e.setup_canvas();
+        frame.canvas.blend_from(&canvas, 255);
+    }
+
+    /// Replays the scene of `script` as a game of its own (`+0x5d44`).
+    fn replay(&mut self, script: &str) -> Result<(), String> {
+        self.new_game();
+        self.engine.replaying = true;
+        self.engine.omake_return = false;
+        self.vm.reset();
+        if !self.vm.load(script) {
+            self.engine.replaying = false;
+            return Err(format!("the script of {script} is missing"));
+        }
+        Ok(())
     }
 
     /// The player picked option `i` of the choice.
@@ -1744,13 +2112,31 @@ impl Game {
                     e.wipe = None;
                 }
             }
+            Mode::Extras => {
+                if e.wipe.as_ref().is_some_and(|w| !w.done(e.frame)) {
+                    return;
+                }
+                e.wipe = None;
+                let now = e.now();
+                if let Some(o) = &mut e.omake {
+                    o.tick(now);
+                }
+                if let Some(next) = e.omake_next.take() {
+                    self.omake_step(next);
+                }
+            }
             Mode::Movie => {
                 let going = (e.movie.as_mut())
                     .is_some_and(|m| m.advance(e.mixer.as_ref(), CHANNEL_MOVIE, e.frame));
                 if !going || click || e.skipping {
                     e.stop(CHANNEL_MOVIE);
                     e.movie = None;
-                    self.resume();
+                    if std::mem::take(&mut e.movie_scene) {
+                        e.mode = Mode::Paused;
+                        e.event = Some(SessionEvent::ToMenu);
+                    } else {
+                        self.resume();
+                    }
                 }
             }
             Mode::Manpu { slot, change } => {
@@ -1967,6 +2353,10 @@ impl Game {
                 }
                 return;
             }
+            None if e.omake.is_some() => {
+                e.draw_omake(canvas);
+                return;
+            }
             None => {
                 canvas.blend_from(&e.shown_canvas, 255);
                 let frame = e.lip.as_ref().map(|l| l.frame);
@@ -2138,19 +2528,15 @@ impl Session for Game {
             self.game_options.translation = wanted.map(str::to_string);
         } else {
             let value = crate::options::parse(id, value)?;
-            self.engine.ini.set(id, value);
-            self.game_options.settings.insert(id.to_string(), value);
-            if id == "MANPU" && value == 0 {
-                self.engine.manpu.iter_mut().for_each(|a| *a = None);
-            }
-            self.engine.apply_ducking();
+            self.set_ini(id, value);
+            return Ok(());
         }
-        if let Some(dir) = &self.engine.saves_dir
-            && let Err(e) = self.game_options.store(dir)
-        {
-            eprintln!("could not save the game options: {e}");
-        }
+        self.store_options();
         Ok(())
+    }
+
+    fn changed_settings(&mut self) -> Option<PlayerSettings> {
+        self.engine.changed_settings.take()
     }
 
     fn caption(&self) -> Option<String> {
@@ -2176,18 +2562,21 @@ impl Session for Game {
                 self.engine.logo();
                 Ok(())
             }
+            Start::Scene(id) if id == MOVIE_SCENE => {
+                self.engine.original_title = false;
+                self.engine.replaying = false;
+                self.reset();
+                Movie::open(&self.engine.root, OPENING_MOVIE)?;
+                // It starts on the first frame, which brings the mixer.
+                self.engine.mode = Mode::Paused;
+                self.engine.movie_scene = true;
+                Ok(())
+            }
             Start::Scene(id) => {
                 let scene = (SCENES.iter())
                     .find(|s| s.script == id)
                     .ok_or_else(|| format!("no scene {id}"))?;
-                self.new_game();
-                self.engine.replaying = true;
-                self.vm.reset();
-                if !self.vm.load(scene.script) {
-                    self.engine.replaying = false;
-                    return Err(format!("the script of {id} is missing"));
-                }
-                Ok(())
+                self.replay(scene.script)
             }
         }
     }
@@ -2205,10 +2594,20 @@ impl Session for Game {
                 self.engine.play_music(&name, 0);
             }
         }
+        let e = &mut self.engine;
+        if e.movie_scene && e.movie.is_none() && !matches!(e.movie(OPENING_MOVIE), Flow::Wait) {
+            e.movie_scene = false;
+            e.event = Some(SessionEvent::ToMenu);
+        }
         if self.engine.backlog.is_some() {
             // The game waits while the backlog is open.
             self.backlog_input(frame);
             self.draw_backlog(frame.canvas);
+            return self.engine.event.take().unwrap_or(SessionEvent::Continue);
+        }
+        if self.engine.setup.is_some() {
+            // The game waits while the option screen is open.
+            self.setup_frame(frame);
             return self.engine.event.take().unwrap_or(SessionEvent::Continue);
         }
         self.input(frame);
@@ -2243,6 +2642,27 @@ impl Session for Game {
 
     fn own_screen(&self) -> bool {
         self.engine.backlog.is_some()
+            || self.engine.setup.is_some()
+            || self.engine.mode == Mode::Extras
+    }
+
+    /// A scene picked in the original's recollection mode is playing.
+    fn in_scene(&self) -> bool {
+        self.engine.replaying && self.engine.omake_return
+    }
+
+    /// Ends that scene as its script's end would: back to the
+    /// recollection mode.
+    fn leave_scene(&mut self) {
+        if self.in_scene() {
+            self.game_over();
+        }
+    }
+
+    /// `Movie.mod` hides the pointer once a movie starts (`ShowCursor(FALSE)`
+    /// at `0x10001351`) and shows it again when it stops (`0x1000136d`).
+    fn hides_pointer(&self) -> bool {
+        self.engine.movie.is_some()
     }
 
     fn can_save(&self) -> bool {
@@ -2377,26 +2797,35 @@ impl Session for Game {
     }
 
     fn scenes(&mut self) -> Vec<ReplayScene> {
+        let movie = ReplayScene {
+            id: MOVIE_SCENE.into(),
+            title: String::new(),
+            group: "オープニング".into(),
+            unlocked: true,
+        };
         let e = &self.engine;
         let mut count = [0; gallery::SCENE_HEROINES.len()];
-        SCENES
-            .iter()
-            .map(|s| {
-                count[s.heroine] += 1;
-                let f = PICTURE_FLAGS + s.flag;
-                ReplayScene {
-                    id: s.script.to_string(),
-                    title: format!("{:02}", count[s.heroine]),
-                    group: gallery::SCENE_HEROINES[s.heroine].to_string(),
-                    unlocked: e.store.system.flag(f) || e.flags.flag(f),
-                }
-            })
-            .collect()
+        let scenes = SCENES.iter().map(|s| {
+            count[s.heroine] += 1;
+            let f = PICTURE_FLAGS + s.flag;
+            ReplayScene {
+                id: s.script.to_string(),
+                title: format!("{:02}", count[s.heroine]),
+                group: gallery::SCENE_HEROINES[s.heroine].to_string(),
+                unlocked: e.store.system.flag(f) || e.flags.flag(f),
+            }
+        });
+        std::iter::once(movie).chain(scenes).collect()
     }
 
-    /// The scene's 160 × 120 slot of its heroine's `LBSAMnn.TEXB`. 冬乃's
-    /// fourth scene has none: her sheet holds three, as in the original.
+    /// The title's cover for the movie; the scene's 160 × 120 slot of its
+    /// heroine's `LBSAMnn.TEXB`. 冬乃's fourth scene has none: her sheet
+    /// holds three, as in the original.
     fn scene_thumbnail(&mut self, index: usize) -> Option<Arc<Sprite>> {
+        let Some(index) = index.checked_sub(1) else {
+            let cover = self.engine.assets.picture(title::COVER)?;
+            return Some(cover.sprite);
+        };
         let s = SCENES.get(index)?;
         let sheet = (self.engine.assets)
             .picture(&format!("SYSDAT/LBSAM{:02}.TEXB", s.heroine))?
@@ -2406,6 +2835,11 @@ impl Session for Game {
             return None;
         }
         Some(Arc::new(message::cut(&sheet, x, 0, 160, 120)))
+    }
+
+    /// The title's cover, `maintitle.BGD`.
+    fn cover(&mut self) -> Option<Arc<Sprite>> {
+        Some(self.engine.assets.picture(title::COVER)?.sprite)
     }
 
     fn set_auto(&mut self, auto: bool) {
@@ -2763,6 +3197,7 @@ mod tests {
         assert!(matches!(game.engine.movie("OPEN.avi"), Flow::Wait));
         assert_eq!(game.engine.mode, Mode::Movie);
         assert!(mixer.is_playing(CHANNEL_MOVIE));
+        assert!(game.hides_pointer(), "no pointer over the movie");
 
         // Behind a menu the sound, and with it the picture, holds.
         mixer.mix(&mut [0i16; 1470]);
@@ -2791,6 +3226,55 @@ mod tests {
         }
         assert!(game.engine.movie.is_none());
         assert!(!mixer.is_playing(CHANNEL_MOVIE));
+        assert!(!game.hides_pointer(), "the pointer is back");
+    }
+
+    /// The interface's scene list has the opening movie first, under the
+    /// title's cover; its end goes back to the list.
+    #[test]
+    fn the_library_card_shows_the_cover() {
+        let Some(dir) = game_dir() else { return };
+        let mut game = Game::new(&dir, String::new()).unwrap();
+        let cover = game.cover().expect("no cover");
+        assert_eq!((cover.width, cover.height), (stage::WIDTH, stage::HEIGHT));
+    }
+
+    #[test]
+    fn the_opening_movie_is_a_scene() {
+        let Some(dir) = game_dir() else { return };
+        let mut game = Game::new(&dir, String::new()).unwrap();
+        let mixer = Mixer::new(16);
+        let scenes = game.scenes();
+        assert_eq!(scenes.len(), SCENES.len() + 1);
+        assert_eq!(scenes[0].id, MOVIE_SCENE);
+        assert!(scenes[0].unlocked && scenes[0].title.is_empty());
+        let cover = game.scene_thumbnail(0).unwrap();
+        assert_eq!((cover.width, cover.height), (stage::WIDTH, stage::HEIGHT));
+
+        // The interface starts it before the session has a mixer.
+        game.start(Start::Scene(MOVIE_SCENE.into())).unwrap();
+        let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        let click = [InputEvent::MouseDown {
+            button: MouseButton::Left,
+            x: 400,
+            y: 300,
+        }];
+        let mut events = Vec::new();
+        for (number, input) in [(1, &[][..]), (2, &click[..]), (3, &[][..])] {
+            events.push(game.update(&mut Frame {
+                number,
+                input,
+                canvas: &mut canvas,
+                mixer: &mixer,
+            }));
+            if number == 1 {
+                assert_eq!(game.engine.mode, Mode::Movie);
+                assert!(mixer.is_playing(CHANNEL_MOVIE) && game.hides_pointer());
+            }
+        }
+        assert!(events.contains(&SessionEvent::ToMenu), "{events:?}");
+        assert!(game.engine.movie.is_none() && !mixer.is_playing(CHANNEL_MOVIE));
+        assert_eq!(game.engine.mode, Mode::Paused);
     }
 
     /// The mouths step through the pattern every 125 ms while the voice
@@ -2953,6 +3437,337 @@ mod tests {
         assert_eq!(game.script(), "pror1");
     }
 
+    /// Runs frames until `done`, giving `input` on the first.
+    fn drive(
+        game: &mut Game,
+        frame: &mut u64,
+        canvas: &mut Canvas,
+        mixer: &Mixer,
+        input: &[InputEvent],
+        done: impl Fn(&Game) -> bool,
+    ) {
+        for i in 0..60 * 20 {
+            let given: &[InputEvent] = if i == 0 { input } else { &[] };
+            let mut f = Frame {
+                number: *frame,
+                input: given,
+                canvas,
+                mixer,
+            };
+            *frame += 1;
+            game.update(&mut f);
+            if i > 0 && done(game) {
+                return;
+            }
+        }
+        panic!("never got there, in {:?}", game.engine.mode);
+    }
+
+    #[test]
+    fn the_titles_extras_are_the_originals() {
+        let Some(dir) = game_dir() else { return };
+        let shots = std::env::var_os("MAINSYSTEM_SHOTS").map(PathBuf::from);
+        let mut game = Game::new(&dir, String::new()).unwrap();
+        game.apply(&PlayerSettings {
+            unlock_all: true,
+            ..PlayerSettings::default()
+        });
+        game.start(Start::OriginalTitle).unwrap();
+        let mixer = Mixer::new(16);
+        let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        let mut n = 0;
+        let click = |x, y| {
+            vec![
+                InputEvent::MouseMove { x, y },
+                InputEvent::MouseDown {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                },
+            ]
+        };
+        let settled = |g: &Game| g.engine.wipe.is_none();
+        let open = |screen| {
+            move |g: &Game| {
+                settled(g) && g.engine.omake.as_ref().is_some_and(|o| o.screen == screen)
+            }
+        };
+        let cover = |g: &Game| g.engine.mode == Mode::Cover;
+        let shot = |canvas: &Canvas, name: &str| {
+            if let Some(dir) = &shots {
+                canvas.save_png(&dir.join(name)).unwrap();
+            }
+        };
+        let to_extras = |game: &mut Game, n: &mut u64, canvas: &mut Canvas, row: i32| {
+            drive(game, n, canvas, &mixer, &[], |g| cover(g) && settled(g));
+            let menu = |g: &Game| matches!(g.engine.mode, Mode::Menu(_)) && settled(g);
+            drive(game, n, canvas, &mixer, &click(400, 300), menu);
+            // おたのしみ is there with the extras unlocked.
+            drive(
+                game,
+                n,
+                canvas,
+                &mixer,
+                &click(400, 323 + 3 * 45 + 20),
+                |g| matches!(&g.engine.mode, Mode::Menu(m) if !m.is_main()),
+            );
+            drive(
+                game,
+                n,
+                canvas,
+                &mixer,
+                &click(400, 323 + row * 45 + 20),
+                |g| g.engine.mode == Mode::Extras,
+            );
+            assert_eq!(game.engine.music, None, "the title's music fades out");
+        };
+
+        // The CG mode: a picture opens and closes, exit goes to the cover.
+        to_extras(&mut game, &mut n, &mut canvas, 0);
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &[],
+            open(omake::Screen::Gallery),
+        );
+        let page = |g: &Game| g.engine.omake.as_ref().unwrap().page;
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(500, 550),
+            |g| page(g) == 1,
+        );
+        shot(&canvas, "cg-mode.png");
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(70, 120),
+            |g| settled(g) && g.engine.omake.as_ref().unwrap().view.is_some(),
+        );
+        assert_eq!(game.engine.omake.as_ref().unwrap().view, Some(12));
+        shot(&canvas, "cg-view.png");
+        let closed = |g: &Game| settled(g) && g.engine.omake.as_ref().unwrap().view.is_none();
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(10, 10),
+            closed,
+        );
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(750, 560),
+            cover,
+        );
+        assert_eq!(game.engine.music.as_deref(), Some(title::MUSIC));
+
+        // The sound mode: a track picked and played.
+        to_extras(&mut game, &mut n, &mut canvas, 1);
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &[],
+            open(omake::Screen::Music),
+        );
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(100, 170),
+            |g| g.engine.omake.as_ref().unwrap().track == Some(1),
+        );
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(410, 560),
+            |g| g.engine.music.is_some(),
+        );
+        assert_eq!(game.engine.music.as_deref(), Some(TRACKS[1].0));
+        shot(&canvas, "sound-mode.png");
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(750, 560),
+            cover,
+        );
+        assert_eq!(game.engine.music.as_deref(), Some(title::MUSIC));
+
+        // The recollection mode: a scene replays, and leaving it from the
+        // pause menu comes back here.
+        to_extras(&mut game, &mut n, &mut canvas, 2);
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &[],
+            open(omake::Screen::Scenes),
+        );
+        assert_eq!(game.engine.omake.as_ref().unwrap().heroine, Some(0));
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(240, 250),
+            |g| g.engine.mode == Mode::Message,
+        );
+        shot(&canvas, "recollection-scene.png");
+        assert!(game.in_scene() && game.script().starts_with("mayuka_728ma"));
+        game.leave_scene();
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &[],
+            open(omake::Screen::Scenes),
+        );
+        assert!(!game.in_scene() && !game.engine.replaying);
+        shot(&canvas, "recollection-mode.png");
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(750, 560),
+            cover,
+        );
+    }
+
+    /// おぷしょん and the window's OPTION open the original's option
+    /// screen over what is shown; it changes VNRevival's settings and
+    /// `CGWIPESPD`, and goes back where it was opened from.
+    #[test]
+    fn the_option_screen_is_the_originals() {
+        let Some(dir) = game_dir() else { return };
+        let shots = std::env::var_os("MAINSYSTEM_SHOTS").map(PathBuf::from);
+        let mut game = Game::new(&dir, String::new()).unwrap();
+        game.start(Start::OriginalTitle).unwrap();
+        let mixer = Mixer::new(16);
+        let mut canvas = Canvas::new(stage::WIDTH, stage::HEIGHT);
+        let mut n = 0;
+        let click = |x, y| {
+            vec![
+                InputEvent::MouseMove { x, y },
+                InputEvent::MouseDown {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                },
+            ]
+        };
+        let settled = |g: &Game| g.engine.wipe.is_none() && g.engine.setup_wipe.is_none();
+        let open = |g: &Game| g.engine.setup.is_some() && settled(g);
+        let menu = |g: &Game| matches!(g.engine.mode, Mode::Menu(_)) && settled(g);
+        let cover = |g: &Game| g.engine.mode == Mode::Cover && settled(g);
+        drive(&mut game, &mut n, &mut canvas, &mixer, &[], cover);
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(400, 300),
+            menu,
+        );
+        // おぷしょん, the third of the menu.
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(400, 323 + 2 * 45 + 20),
+            open,
+        );
+        assert_eq!(game.engine.music.as_deref(), Some(title::MUSIC));
+        assert!(game.own_screen());
+        if let Some(dir) = &shots {
+            canvas.save_png(&dir.join("options.png")).unwrap();
+        }
+        // BGM's first step, then 画面切替速度's おそい.
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(530, 150),
+            |_| true,
+        );
+        let changed = game.changed_settings().expect("settings for VNRevival");
+        assert_eq!(changed.music, 0);
+        assert_eq!(game.engine.player.music, 0);
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(450, 364),
+            |_| true,
+        );
+        assert_eq!(game.engine.ini.wipe_ms(), 1000);
+        assert_eq!(game.game_options.settings.get("CGWIPESPD"), Some(&1000));
+        // 詳細設定画面へ asks for VNRevival's settings.
+        let mut f = Frame {
+            number: n,
+            input: &click(400, 560),
+            canvas: &mut canvas,
+            mixer: &mixer,
+        };
+        n += 1;
+        assert_eq!(game.update(&mut f), SessionEvent::OpenSettings);
+        // EXIT: back to the menu.
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(750, 560),
+            |g| g.engine.setup.is_none(),
+        );
+        assert!(menu(&game));
+
+        // The window's OPTION, then Escape back to the message.
+        game.start(Start::NewGame).unwrap();
+        drive(&mut game, &mut n, &mut canvas, &mixer, &[], |g| {
+            g.engine.mode == Mode::Message && g.engine.wipe.is_none()
+        });
+        let script = game.script().to_string();
+        drive(
+            &mut game,
+            &mut n,
+            &mut canvas,
+            &mixer,
+            &click(683, 437),
+            open,
+        );
+        assert_eq!(game.engine.mode, Mode::Message, "the game waits under it");
+        let escape = [InputEvent::KeyDown(Key::Escape)];
+        drive(&mut game, &mut n, &mut canvas, &mixer, &escape, |g| {
+            g.engine.setup.is_none()
+        });
+        assert_eq!(
+            (&game.engine.mode, game.script()),
+            (&Mode::Message, script.as_str())
+        );
+    }
+
     #[test]
     fn every_scene_replays_to_its_end() {
         let Some(dir) = game_dir() else { return };
@@ -2999,7 +3814,7 @@ mod tests {
             );
         }
         for (i, s) in SCENES.iter().enumerate() {
-            let thumb = game.scene_thumbnail(i);
+            let thumb = game.scene_thumbnail(i + 1);
             assert!(
                 thumb.is_some() || s.script == "fuyuno_801fu_01",
                 "{}",

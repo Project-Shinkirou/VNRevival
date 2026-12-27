@@ -16,7 +16,7 @@ use crate::session::SaveData;
 /// Slots per game.
 pub const SLOTS: usize = 10;
 /// The quick slot (`quick.json`), for games with quick save buttons; the
-/// slot list does not show it.
+/// list of saves to load shows it once there is one.
 pub const QUICK: usize = SLOTS;
 /// Format version of the slot files.
 pub const VERSION: u32 = 1;

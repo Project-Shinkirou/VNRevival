@@ -1014,6 +1014,8 @@ dependencies = [
  "vnr-core",
  "vnr-lpp",
  "vnr-mainsystem",
+ "vnr-pbox",
+ "vnr-summer-radish",
  "vnr-tcd3",
 ]
 
@@ -1261,7 +1263,7 @@ dependencies = [
 
 [[package]]
 name = "vnr-adv2"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "chrono",
  "encoding_rs",
@@ -1274,7 +1276,7 @@ dependencies = [
 
 [[package]]
 name = "vnr-adv3"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "encoding_rs",
  "overflow-adv2",
@@ -1287,12 +1289,13 @@ dependencies = [
 
 [[package]]
 name = "vnr-core"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "ab_glyph",
  "chrono",
  "fast_image_resize",
  "lewton",
+ "mpeg1",
  "png",
  "rustysynth",
  "serde",
@@ -1302,7 +1305,7 @@ dependencies = [
 
 [[package]]
 name = "vnr-lpp"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "overflow-lpp",
  "serde",
@@ -1312,7 +1315,7 @@ dependencies = [
 
 [[package]]
 name = "vnr-mainsystem"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "encoding_rs",
  "indeo",
@@ -1323,11 +1326,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "vnr-pbox"
+version = "1.4.0"
+dependencies = [
+ "chrono",
+ "overflow-adv2",
+ "serde",
+ "serde_json",
+ "vnr-adv2",
+ "vnr-adv3",
+ "vnr-core",
+]
+
+[[package]]
+name = "vnr-summer-radish"
+version = "1.4.0"
+dependencies = [
+ "overflow-mainsystem",
+ "serde",
+ "serde_json",
+ "vnr-core",
+ "vnr-mainsystem",
+]
+
+[[package]]
 name = "vnr-tcd3"
-version = "1.1.0"
+version = "1.4.0"
 dependencies = [
  "encoding_rs",
- "mpeg1",
  "overflow-adv2",
  "serde",
  "serde_json",

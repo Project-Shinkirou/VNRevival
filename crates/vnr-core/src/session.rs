@@ -12,6 +12,7 @@ use crate::app::Frame;
 use crate::audio::{Clip, Stream};
 use crate::gfx::Sprite;
 use crate::lang::Language;
+use crate::saves::SlotSummary;
 use crate::settings::Settings;
 use crate::ui::Surface;
 
@@ -73,6 +74,16 @@ pub struct SaveData {
     pub chapter: String,
     /// The text on screen, for the slot list.
     pub excerpt: String,
+}
+
+/// A game saved with the original program, which VNRevival can load.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OriginalSave {
+    /// What [`Session::load_original`] takes.
+    pub id: u32,
+    /// Its number in the original's list, or a mark for its quick save.
+    pub label: String,
+    pub summary: SlotSummary,
 }
 
 /// One of the game's own options: a text the player types, like the
@@ -188,6 +199,17 @@ pub trait Session {
     /// Continues from a saved state.
     fn load(&mut self, data: &SaveData) -> Result<(), String>;
 
+    /// The games saved with the original program, if this one can load
+    /// them. They are only read.
+    fn original_saves(&self) -> Vec<OriginalSave> {
+        Vec::new()
+    }
+
+    /// Continues from one of them.
+    fn load_original(&mut self, _id: u32) -> Result<(), String> {
+        Err("this game cannot load the original's saves".into())
+    }
+
     /// The player closed a screen the game asked for (see
     /// [`SessionEvent::OpenLoad`]) without using it.
     fn dismissed(&mut self) {}
@@ -207,11 +229,42 @@ pub trait Session {
         false
     }
 
+    /// Whether the player can go on from any line of the history (see
+    /// [`Session::resume_from`]).
+    fn can_resume(&self) -> bool {
+        false
+    }
+
+    /// Goes back to entry `index` of [`Session::history`]: the game goes on
+    /// from there.
+    fn resume_from(&mut self, _index: usize) -> Result<(), String> {
+        Err("this game cannot go back".into())
+    }
+
+    /// Whether the game can go back to the last choice taken.
+    fn can_choose_again(&self) -> bool {
+        false
+    }
+
+    /// Goes back to that choice.
+    fn choose_again(&mut self) -> Result<(), String> {
+        Err("this game cannot go back".into())
+    }
+
     /// Whether the game's own title waits for the player, so that the
     /// interface can offer the extras over it.
     fn at_title(&self) -> bool {
         false
     }
+
+    /// Whether a scene picked in the game's own replay mode is running, so
+    /// that the pause menu can offer to leave it.
+    fn in_scene(&self) -> bool {
+        false
+    }
+
+    /// Leaves that scene for the game's own scene list.
+    fn leave_scene(&mut self) {}
 
     /// Whether a screen of the game's own (its history) is open. It takes
     /// every input meanwhile, so the interface's shortcuts wait.
@@ -224,6 +277,12 @@ pub trait Session {
     /// change, so the frontend makes it only once.
     fn pointer(&self) -> Option<Arc<Pointer>> {
         None
+    }
+
+    /// Whether the game hides the mouse pointer now (some originals hide
+    /// it while a movie plays).
+    fn hides_pointer(&self) -> bool {
+        false
     }
 
     /// Applies the player's settings (text speed, volumes, window).

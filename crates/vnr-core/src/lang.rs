@@ -70,6 +70,18 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
     ("pause.menu", "Main menu", "Menú principal", "タイトルへ"),
     ("pause.extras", "Extras", "Extras", "おまけ"),
     (
+        "pause.scenes",
+        "Scene list",
+        "Lista de escenas",
+        "回想メニューに戻る",
+    ),
+    (
+        "pause.choice",
+        "Previous choice",
+        "Elección anterior",
+        "一つ前の選択肢に戻る",
+    ),
+    (
         "pause.library",
         "Change game",
         "Cambiar juego",
@@ -85,6 +97,27 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
         "Las partidas están desactivadas",
         "セーブできません",
     ),
+    ("slots.quick", "Quick save", "Rápida", "クイック"),
+    (
+        "slots.originals",
+        "Original's saves",
+        "Del original",
+        "原作のセーブ",
+    ),
+    (
+        "slots.originals.title",
+        "Load a save of the original game",
+        "Cargar partida del juego original",
+        "原作のセーブデータをロード",
+    ),
+    (
+        "confirm.choice",
+        "Go back to the previous choice?",
+        "¿Volver a la elección anterior?",
+        "一つ前の選択肢に戻ります。よろしいですか？",
+    ),
+    ("confirm.yes", "Yes", "Sí", "はい"),
+    ("confirm.no", "No", "No", "いいえ"),
     ("slots.saved", "Saved", "Guardada", "セーブしました"),
     ("history.title", "History", "Historial", "履歴"),
     (
@@ -98,6 +131,12 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
         "Click a line with a voice to hear it again",
         "Haz clic en una línea con voz para oírla de nuevo",
         "ボイスのある行をクリックすると再生します",
+    ),
+    (
+        "history.resume",
+        "Go on from here",
+        "Seguir desde aquí",
+        "ここから再開",
     ),
     ("settings.title", "Settings", "Ajustes", "設定"),
     ("settings.tab.system", "System", "Sistema", "システム"),
@@ -310,6 +349,28 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
     ("common.off", "Off", "No", "オフ"),
     ("common.instant", "Instant", "Instantáneo", "瞬間"),
     ("common.back", "Back", "Volver", "戻る"),
+    ("menu.about", "About", "Acerca de", "バージョン情報"),
+    (
+        "about.tagline",
+        "Plays old Japanese visual novels from your own copy, on Windows, macOS and Linux.",
+        "Juega novelas visuales japonesas antiguas desde tu propia copia, en Windows, macOS y Linux.",
+        "お持ちのゲームから、昔のビジュアルノベルを\nWindows・macOS・Linux で遊べます。",
+    ),
+    ("about.author", "Author", "Autor", "作者"),
+    ("about.license", "License", "Licencia", "ライセンス"),
+    ("about.website", "Website", "Sitio web", "ウェブサイト"),
+    (
+        "about.source",
+        "Source code",
+        "Código fuente",
+        "ソースコード",
+    ),
+    (
+        "about.games",
+        "VNRevival does not come with any game. The games and their contents belong to their makers.",
+        "VNRevival no incluye ningún juego. Los juegos y su contenido pertenecen a sus creadores.",
+        "VNRevival にゲームは含まれていません。\nゲームとその内容の権利は各メーカーに帰属します。",
+    ),
 ];
 
 /// The interface texts of one language.

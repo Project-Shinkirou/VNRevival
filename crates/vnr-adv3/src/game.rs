@@ -1070,9 +1070,12 @@ impl Host for Engine {
     }
 
     fn special(&self, index: u16) -> Option<i32> {
+        // 2 is full screen (the title waits 2 s more in it) and 7 a Large
+        // PonPon install without its MAIN.EXE: both 0, a window and no
+        // registry. The clock (3) and date (4) are never read.
         match index {
-            3 | 4 => Some(0),
-            1..=7 | 0x1e..=0x23 | 0x28..=0x47 => Some(0),
+            0x1e..=0x23 | 0x28..=0x47 => self.ini.special(index),
+            1..=7 => Some(0),
             _ => None,
         }
     }
@@ -2193,6 +2196,11 @@ impl Session for Game {
         self.engine.stop_all();
     }
 
+    /// The title menu's picture of a first play (look 0, `title`).
+    fn cover(&mut self) -> Option<Arc<Sprite>> {
+        self.engine.assets.picture("T00b.EVD").map(|p| p.sprite)
+    }
+
     fn set_auto(&mut self, auto: bool) {
         self.engine.auto = auto;
     }
@@ -2503,6 +2511,17 @@ mod tests {
     /// Plays every route of the walkthrough, each from a new game
     /// (`ADV3_ROUTE` names the only one to play).
     #[test]
+    fn the_library_card_shows_the_title() {
+        let Some(dir) = std::env::var_os("ADV3_GAME_DIR").map(PathBuf::from) else {
+            eprintln!("ADV3_GAME_DIR not set, skipping");
+            return;
+        };
+        let mut game = Game::new(&dir, String::new()).unwrap();
+        let cover = game.cover().expect("no cover");
+        assert_eq!((cover.width, cover.height), (800, 600));
+    }
+
+    #[test]
     fn routes_of_the_walkthrough() {
         let Some(dir) = std::env::var_os("ADV3_GAME_DIR").map(PathBuf::from) else {
             eprintln!("ADV3_GAME_DIR not set, skipping");
@@ -2606,6 +2625,12 @@ mod tests {
         assert_eq!(SCENES.len(), 22);
         // 萌葱ビデオ asks one question of two answers.
         assert_eq!(branches, 23);
+        // The install's Char04_Cg and Char05_Cg are 1: `lib.obj` takes
+        // 萌葱's and 浅葱's H events, as the original does.
+        for event in ["EV04", "EV07", "EV11"] {
+            assert!(game.engine.seen.seen(&format!("{event}HNa")), "{event}");
+            assert!(!game.engine.seen.seen(&format!("{event}NNa")), "{event}");
+        }
 
         let opening = replay_to_end(&mut game, OPENING, 0);
         assert_eq!(opening.end, Some(ReplayEnd::Sys(0xd5)), "{opening:?}");

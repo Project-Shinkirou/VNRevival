@@ -15,7 +15,9 @@ pub mod ini;
 pub mod manpu;
 pub mod message;
 pub mod movie;
+pub mod omake;
 pub mod options;
+pub mod setup;
 pub mod stage;
 pub mod title;
 pub mod vm;
@@ -34,7 +36,7 @@ use crate::assets::{PACKS, pack_dir, property};
 pub struct MainSystem;
 
 /// The game's title from `PROPERTY.CNF` (`ApplicationTitle`).
-fn title(dir: &Path) -> Option<String> {
+pub fn title(dir: &Path) -> Option<String> {
     let data = std::fs::read(find_ci(dir, "PROPERTY.CNF")?).ok()?;
     let text = encoding_rs::SHIFT_JIS.decode(&data).0.into_owned();
     property(&text, "ApplicationTitle").filter(|t| !t.is_empty())

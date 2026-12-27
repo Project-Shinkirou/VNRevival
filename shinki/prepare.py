@@ -1,6 +1,6 @@
 from pathlib import Path
 import subprocess,shutil,re
-for root,rev in [('corekit','c727bf162d479431254d859184dfad5d27778a6a'),('formats','757688d100e5195674050e1b6a35a6bd2b1a25a3')]:
+for root,rev in [('corekit','c727bf162d479431254d859184dfad5d27778a6a'),('formats','4d269ed580b5f115ab9cda73145c9e89eda00f16')]:
     assert subprocess.check_output(['git','-C',root,'rev-parse','HEAD'],text=True).strip()==rev
     assert not subprocess.check_output(['git','-C',root,'status','--porcelain'])
 Path('linked').mkdir(exist_ok=True)
