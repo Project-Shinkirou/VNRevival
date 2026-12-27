@@ -27,6 +27,7 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] Justify wrapped lines to 656 px like the original window
 - [x] The `Config19` text shadow: two pixels right and one down
 - [x] Check the extras tab positions clicked by `lpp_interface_tour`
+- [x] おまけ opens the original's own CG, music and H modes (D35)
 
 ### 果てしなく青い、この空の下で… — TOPCAT TCD3 (`vnr-tcd3`)
 - [x] Every command the scripts use; vertical text, ruby, Ogg music, MPEG-1 opening

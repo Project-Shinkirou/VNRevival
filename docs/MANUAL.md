@@ -109,9 +109,15 @@ extras*.
 
 With the game's own title, *Main menu* in the pause menu goes back to
 that title, and the title's own Exit goes back to the library (so does
-*Change game* in the pause menu). In Large PonPon *Unlock this game's
-extras* also opens おまけ on the title, and the original's CG, music and H
-scenes screens show everything. Snow Radish Vacation's title has no
+*Change game* in the pause menu). In Large PonPon おまけ, which appears
+once you have finished the game (or with *Unlock this game's extras*),
+leads to the game's own CG, music and H modes. The CG mode shows the
+pictures twenty a page (click one to see it full screen, click again for
+the next version of it; 自動再生 shows them all, four seconds each, until
+a click); the music mode plays the track you pick; the H mode replays
+the scenes (at the end of one you come back to the list; *Scene list*
+in the pause menu leaves it early). VNRevival's extras, in its menu,
+list the same pictures, tracks and scenes. Snow Radish Vacation's title has no
 extras button in the original: open the pause menu over it and choose
 *Extras*.
 

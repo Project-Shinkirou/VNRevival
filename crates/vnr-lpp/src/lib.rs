@@ -6,6 +6,7 @@
 
 pub mod assets;
 pub mod extras;
+pub mod gallery;
 pub mod game;
 pub mod options;
 pub mod scene;

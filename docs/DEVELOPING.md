@@ -334,8 +334,8 @@ alone, and playing every route of the tests reports no unknown command.
 Large PonPon is as close to the original as VNRevival makes it; the
 known differences are deliberate:
 
-- VNRevival's own load, save, extras and options screens (the original
-  title's buttons and `name_dialog` open them), and its own save
+- VNRevival's own load, save and options screens (the original
+  title's load button and `name_dialog` open them), and its own save
   format.
 - The music plays through a General MIDI SoundFont, not the sound
   card's synthesizer the original relied on.
@@ -350,12 +350,23 @@ original running; a difference found by playing both side by side is
 a bug.
 
 "New game" answers the title at once; the original title can be chosen
-too, and its load and extras buttons open VNRevival's. The gallery,
-music room and scene list are read from the original's extras scripts
-(`CGMODE`, `BGMMODE`, `HMODE`). The global flags (`f1024` and up) and
+too, and its load button opens VNRevival's load screen. Its おまけ leads,
+as in the original, to `title_menu 1` and the original's extras scripts:
+`CGMODE` with the engine's CG gallery (`cg_mode`, `0x4023a0`, in
+`gallery.rs`: the 5 × 4 pages with the unlock table at `0x421090`, the
+arrow keys and the wheel of `0x4010f0`, the slideshow of four seconds a
+CG that a click ends), `BGMMODE` and `HMODE` on the original's choices.
+A scene `HMODE` called can be left from the pause menu (*Scene list*):
+the script goes on after its `call_script`, with the music stopped and
+the screen black, as the scene's own end leaves them. VNRevival's
+gallery, music room and scene list are read from the same scripts. The global flags (`f1024` and up) and
 the count of playthroughs finished (`b21`, which キリシマ's events need)
 are kept across playthroughs in `global.json`, imported the first time
 from the original's `SAVEDATA` folder. Saves are VNRevival's own format.
+
+`the_titles_extras_are_the_originals` opens the original's おまけ: the
+gallery's pages, a CG and back, the slideshow and its end, and a scene
+of the H mode left for its list.
 
 `follows_the_guide` plays the five-heroine chart of a published
 walkthrough from the title to its ending: every heroine's epilogue and

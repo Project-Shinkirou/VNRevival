@@ -298,6 +298,29 @@ impl Machine {
         self.frames.len()
     }
 
+    /// Flag `n` as the running script reads it, [`Machine::reveal_in`]
+    /// included.
+    pub fn flag(&self, n: usize) -> bool {
+        self.vars.flag(n) || i32::try_from(n).is_ok_and(|n| self.reveals(n))
+    }
+
+    /// Whether `name` waits for a script it called (`call_script`).
+    pub fn called_from(&self, name: &str) -> bool {
+        let waiting = self.frames.len().saturating_sub(1);
+        (self.frames[..waiting].iter()).any(|f| f.at.code.name == name)
+    }
+
+    /// Drops the scripts `name` called, so that it goes on after its
+    /// `call_script`; returns whether any was dropped.
+    pub fn return_to(&mut self, name: &str) -> bool {
+        let Some(at) = (self.frames.iter()).rposition(|f| f.at.code.name == name) else {
+            return false;
+        };
+        let dropped = at + 1 < self.frames.len();
+        self.frames.truncate(at + 1);
+        dropped
+    }
+
     /// Pushes a frame running `code` from the start.
     pub fn call(&mut self, code: Arc<Code>) {
         self.frames.push(Frame {

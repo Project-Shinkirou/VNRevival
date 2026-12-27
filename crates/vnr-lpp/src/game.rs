@@ -8,10 +8,10 @@
 //! unknown one is reported once on stderr.
 //!
 //! VNRevival's interface takes over some of the original's own screens:
-//! the title menu's extras open VNRevival's extras (built from the
-//! original's `CGMODE`, `BGMMODE` and `HMODE` scripts, see
-//! [`crate::extras`]), `load_dialog` opens VNRevival's load screen and
-//! `name_dialog` its game options. The message window, the choices and
+//! `load_dialog` opens VNRevival's load screen and `name_dialog` its game
+//! options. The title's おまけ runs the original's extras (`CGMODE` with
+//! the CG gallery of [`crate::gallery`], `BGMMODE`, `HMODE`), and
+//! VNRevival's extras are built from the same scripts ([`crate::extras`]). The message window, the choices and
 //! the message log are the original's ([`crate::window`]) while the text
 //! fits them and high contrast is off.
 
@@ -34,6 +34,7 @@ use vnr_core::{
 
 use crate::assets::Assets;
 use crate::extras::{self, CgEntry, Item};
+use crate::gallery::{self, Gallery, Pick};
 use crate::options::GameOptions;
 use crate::scene::{self, Composed, HEIGHT, Layers, WIDTH};
 use crate::screens::{self, Dir, Menu, MenuInput};
@@ -53,6 +54,8 @@ pub const CHANNEL_VOICE: usize = 2;
 const DEFINE: &str = "DEFINE";
 const TITLE: &str = "TITLE";
 const START: &str = "START";
+/// The original's H mode, which calls each scene it replays.
+const HMODE: &str = "HMODE";
 const STEP_BUDGET: usize = 200_000;
 const TRANSLATION_OPTION: &str = "translation";
 const SAVE_VERSION: u32 = 1;
@@ -230,6 +233,14 @@ enum Mode {
         menu: Menu,
         kind: ScreenKind,
     },
+    /// The original's CG gallery (`cg_mode 0` and `128`), as
+    /// [`Engine::gallery`] holds it.
+    Gallery,
+    /// `cg_mode 1`: a CG of the gallery waits for confirm, or for its
+    /// time in the slideshow (`0x4010f0` states 1000, `0x5dd`).
+    CgWait {
+        start: u64,
+    },
     /// The staff roll waits for a page's time.
     Roll {
         until: u64,
@@ -297,6 +308,12 @@ pub struct Engine {
     /// The heart menu as `heart_menu 0` listed it, with the heroine last
     /// picked: modes 1 and 4 show it again (`HeartMenu_Open` `0x404580`).
     heart_menu: Option<Menu>,
+    /// The original's CG gallery, kept from one `cg_mode` to the next.
+    gallery: Option<Gallery>,
+    /// Where the pointer last was.
+    pointer: Option<(i32, i32)>,
+    /// The thumbnails of the gallery's page shown, by page.
+    thumbs: Option<(usize, Arc<gallery::Thumbs>)>,
 
     /// Staff roll: when page 0 started, and whether a click skipped it.
     roll_start: Option<u64>,
@@ -571,6 +588,7 @@ impl Engine {
         self.lip_frame = 0;
         self.map_gauge = None;
         self.heart_menu = None;
+        self.gallery = None;
         self.log = None;
         self.roll_start = None;
         self.roll_skipped = false;
@@ -638,9 +656,16 @@ impl Engine {
 
     /// Opens a menu screen over the staged scene.
     fn open_screen(&mut self, menu: Menu, kind: ScreenKind, fade: Option<(bool, i32)>) -> Control {
-        self.window = false;
         let mut picture = self.staged.clone();
         self.draw_menu(&menu, &mut picture.canvas);
+        self.show_screen(picture, fade);
+        self.mode = Mode::Screen { menu, kind };
+        Control::Yield
+    }
+
+    /// Shows a screen's picture, faded in (`0x40c1b0`) or at once.
+    fn show_screen(&mut self, picture: Composed, fade: Option<(bool, i32)>) {
+        self.window = false;
         let old = self.shown.canvas.clone();
         self.shown = picture;
         self.transition = match fade {
@@ -651,8 +676,67 @@ impl Engine {
             }
             _ => None,
         };
-        self.mode = Mode::Screen { menu, kind };
+    }
+
+    /// `cg_mode n` (`0x4023a0`): 0 opens the gallery on its first page,
+    /// 1 waits on the CG shown, and any other value shows the gallery
+    /// again where it was, or in the slideshow goes on to the next CG
+    /// at once.
+    fn cg_mode(&mut self, vm: &mut Machine, args: &[Arg]) -> Control {
+        let mode = vm.arg(args, 0);
+        if mode == 1 {
+            self.mode = Mode::CgWait { start: self.frame };
+            return Control::Yield;
+        }
+        let mut gallery = match self.gallery.take() {
+            Some(gallery) if mode != 0 => gallery,
+            _ => Gallery::new(self.pointer),
+        };
+        if mode != 0
+            && let Some(next) = gallery.next_in_show()
+        {
+            vm.vars.set_word(1, next);
+            self.gallery = Some(gallery);
+            return Control::Continue;
+        }
+        refresh_gallery(&mut gallery, vm);
+        self.gallery = Some(gallery);
+        self.open_gallery()
+    }
+
+    /// Shows the gallery's page over the staged scene, faded in at speed
+    /// 3 − `Config04` (states 0 and 10).
+    fn open_gallery(&mut self) -> Control {
+        let mut picture = self.staged.clone();
+        self.draw_gallery(&mut picture.canvas);
+        let speed = (3 - self.config(4)).clamp(-2, 2);
+        self.show_screen(picture, Some((false, speed)));
+        self.mode = Mode::Gallery;
         Control::Yield
+    }
+
+    fn draw_gallery(&mut self, canvas: &mut Canvas) {
+        let Some(gallery) = &self.gallery else {
+            return;
+        };
+        let page = gallery.page;
+        if self.thumbs.as_ref().is_none_or(|(p, _)| *p != page) {
+            let thumbs = self.assets.thumbnails(&gallery.thumbnails());
+            self.thumbs = Some((page, Arc::new(thumbs.unwrap_or_default())));
+        }
+        let frames = self.assets.frames(gallery::PACK, "PRGB");
+        if let (Some(gallery), Some(frames), Some((_, thumbs))) =
+            (&self.gallery, frames, &self.thumbs)
+        {
+            gallery.draw(canvas, &frames, thumbs);
+        }
+    }
+
+    /// Redraws the gallery on show.
+    fn redraw_gallery(&mut self) {
+        let mut canvas = self.staged.canvas.clone();
+        self.draw_gallery(&mut canvas);
+        self.shown.canvas = canvas;
     }
 
     /// Draws the original's window into the picture, under the text
@@ -1212,12 +1296,7 @@ impl Host for Engine {
                 let fade = (mode == 0).then(|| (true, (3 - self.config(4)).clamp(-2, 2)));
                 return self.open_screen(menu, ScreenKind::Heart, fade);
             }
-            0xFB => {
-                // The original's gallery belongs to VNRevival's extras.
-                if vm.arg(args, 0) != 1 {
-                    vm.vars.set_word(1, -1);
-                }
-            }
+            0xFB => return self.cg_mode(vm, args),
             0xFC => {
                 let mode = vm.arg(args, 0);
                 if self.fast_start && mode == 0 {
@@ -1274,6 +1353,13 @@ impl Engine {
     }
 }
 
+/// Marks the gallery's page from the flags as the script reads them and
+/// the `ConfigNN` settings.
+fn refresh_gallery(gallery: &mut Gallery, vm: &Machine) {
+    let config = |slot: usize| vm.vars.config.get(slot).is_some_and(|&v| v != 0);
+    gallery.refresh(|n| vm.flag(n), config);
+}
+
 /// A save.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SaveFile {
@@ -1321,7 +1407,7 @@ pub struct Game {
 /// them run other scripts and read the real flags.
 fn revealed(unlock_all: bool) -> Vec<&'static str> {
     if unlock_all {
-        vec![START, DEFINE, "CGMODE", "BGMMODE", "HMODE"]
+        vec![START, DEFINE, "CGMODE", "BGMMODE", HMODE]
     } else {
         Vec::new()
     }
@@ -1384,6 +1470,9 @@ impl Game {
             map_gauge: None,
             log: None,
             heart_menu: None,
+            gallery: None,
+            pointer: None,
+            thumbs: None,
             roll_start: None,
             roll_skipped: false,
             skipping: false,
@@ -1672,13 +1761,17 @@ impl Game {
         let mut menu_input = MenuInput::default();
         for event in frame.input {
             match *event {
-                InputEvent::MouseMove { x, y } => menu_input.pointer = Some((x, y)),
+                InputEvent::MouseMove { x, y } => {
+                    menu_input.pointer = Some((x, y));
+                    e.pointer = Some((x, y));
+                }
                 InputEvent::MouseDown {
                     button: MouseButton::Left,
                     x,
                     y,
                 } => {
                     menu_input.pointer = Some((x, y));
+                    e.pointer = Some((x, y));
                     menu_input.click = Some((x, y));
                     if e.hidden {
                         e.hidden = false;
@@ -1711,6 +1804,9 @@ impl Game {
         let rects = e.choice_rects();
         let mut answer: Option<i32> = None;
         let mut redraw = false;
+        let mut redraw_gallery = false;
+        let mut turn_page = false;
+        let mut w16: Option<i32> = None;
         match &mut e.mode {
             Mode::Message {
                 page, shown, hold, ..
@@ -1832,13 +1928,42 @@ impl Game {
                         e.heart_menu = Some(menu.clone());
                     }
                     if let Some(value) = picked {
-                        if *kind == ScreenKind::Title(0) && value == 2 {
-                            // The extras belong to the interface.
-                            e.event = Some(SessionEvent::OpenExtras);
-                        } else {
-                            answer = Some(value);
-                        }
+                        answer = Some(value);
                     }
+                }
+            }
+            Mode::Gallery => {
+                if e.transition.is_some() {
+                    // A click ends the fade-in.
+                    if advance || skip {
+                        e.transition = None;
+                    }
+                } else if let Some(gallery) = e.gallery.as_mut() {
+                    let (moved, pick) = gallery.input(&menu_input);
+                    redraw_gallery = moved;
+                    match pick {
+                        Some(Pick::Close(value)) => answer = Some(value),
+                        Some(Pick::Page) => turn_page = true,
+                        None => {}
+                    }
+                }
+            }
+            Mode::CgWait { start } => {
+                // Confirm shows the next variant; in the slideshow it ends
+                // the show, or the CG's time passes (states 1000, `0x5dd`).
+                let show = e.gallery.as_mut().filter(|g| g.slideshow.is_some());
+                let ms = (now - *start) * 1000 / u64::from(FPS);
+                match show {
+                    Some(gallery) if advance => {
+                        gallery.slideshow = None;
+                        w16 = Some(-1);
+                    }
+                    Some(_) if ms > gallery::SHOW_MS => w16 = Some(0),
+                    None if advance => w16 = Some(0),
+                    _ => {}
+                }
+                if w16.is_some() {
+                    e.mode = Mode::Running;
                 }
             }
             Mode::Roll { until } => {
@@ -1878,10 +2003,20 @@ impl Game {
         if redraw {
             e.redraw_screen();
         }
+        if redraw_gallery {
+            e.redraw_gallery();
+        }
+        if let Some(value) = w16 {
+            self.vm.vars.set_word(16, value);
+        }
+        if turn_page && let Some(gallery) = self.engine.gallery.as_mut() {
+            refresh_gallery(gallery, &self.vm);
+            self.engine.open_gallery();
+        }
         if let Some(value) = answer {
             self.vm.vars.set_word(1, value);
             let e = &mut self.engine;
-            if matches!(e.mode, Mode::Screen { .. }) {
+            if matches!(e.mode, Mode::Screen { .. } | Mode::Gallery) {
                 // A screen stays in the work buffer when it closes, under
                 // what is drawn next (`FUN_00404480`).
                 e.staged.canvas = e.shown.canvas.clone();
@@ -2672,6 +2807,39 @@ impl Session for Game {
         self.engine.log.is_some()
     }
 
+    /// A scene picked in the original's H mode (`HMODE.OBJ`) is playing.
+    fn in_scene(&self) -> bool {
+        !self.engine.replay && self.vm.called_from(HMODE)
+    }
+
+    /// Ends that scene as its own end does (the music stopped, the
+    /// screen black), back to the H mode's list.
+    fn leave_scene(&mut self) {
+        if !self.in_scene() || !self.vm.return_to(HMODE) {
+            return;
+        }
+        self.vm.vars.set_word(38, 0);
+        let e = &mut self.engine;
+        e.stop_all();
+        e.music = None;
+        e.mode = Mode::Running;
+        e.log = None;
+        e.transition = None;
+        e.leaves = None;
+        e.offset = (0, 0);
+        e.page = Page::default();
+        e.speaker = None;
+        e.voice = None;
+        e.choices.clear();
+        e.window = false;
+        e.hidden = false;
+        e.message_done = None;
+        e.layers = Layers::default();
+        e.staged = Composed::black();
+        e.shown_layers = Layers::default();
+        e.shown = Composed::black();
+    }
+
     fn play_voice(&mut self, voice: &str) {
         let clip = self.engine.assets.sound(voice);
         // Replays move no mouth (`0x406572`).
@@ -3008,6 +3176,142 @@ mod tests {
         run_until(&mut game, &mut canvas, n, 60 * 20, 1000, (5, 5), title);
         assert!(extras(&game));
         assert!(!game.vm.vars.flag(4000));
+    }
+
+    /// The title's おまけ opens the original's extras: the CG gallery
+    /// (pages, a CG and back to its page, the slideshow and its end by a
+    /// click) and the H mode, whose scene the pause menu can leave for
+    /// the list (needs `LPP_GAME_DIR`).
+    #[test]
+    fn the_titles_extras_are_the_originals() {
+        let Some(mut game) = open() else {
+            eprintln!("LPP_GAME_DIR not set or no font, skipping");
+            return;
+        };
+        let mut canvas = Canvas::new(WIDTH, HEIGHT);
+        let mixer = Mixer::new(3);
+        let click = |game: &mut Game, canvas: &mut Canvas, n: u64, x, y| {
+            let event = step(game, &mixer, canvas, n, &[click_at(x, y)]);
+            assert_ne!(event, SessionEvent::OpenExtras);
+            n + 1
+        };
+        let settled = |e: &Engine| e.transition.is_none();
+        let title = |mode| {
+            move |e: &Engine, _| {
+                matches!(e.mode, Mode::Screen { kind: ScreenKind::Title(m), .. } if m == mode)
+                    && e.transition.is_none()
+            }
+        };
+        let gallery = |e: &Engine| e.gallery.clone().unwrap();
+        let in_gallery = |e: &Engine, _| matches!(e.mode, Mode::Gallery) && settled(e);
+        let at_cg = |e: &Engine, _| matches!(e.mode, Mode::CgWait { .. });
+        let never = u64::MAX;
+        game.apply(&PlayerSettings {
+            unlock_all: true,
+            ..PlayerSettings::default()
+        });
+        game.start(Start::OriginalTitle).unwrap();
+        let mut n = run_until(&mut game, &mut canvas, 0, 60 * 60, 30, (5, 5), title(0));
+
+        // おまけ, then CG mode.
+        n = click(&mut game, &mut canvas, n, 300, 460);
+        n = run_until(&mut game, &mut canvas, n, 60 * 10, never, (0, 0), title(1));
+        n = click(&mut game, &mut canvas, n, 300, 350);
+        n = run_until(
+            &mut game,
+            &mut canvas,
+            n,
+            60 * 10,
+            never,
+            (0, 0),
+            in_gallery,
+        );
+        assert_eq!(gallery(&game.engine).page, 0);
+        assert!(
+            gallery(&game.engine)
+                .cells
+                .iter()
+                .all(|c| *c != gallery::Cell::Locked)
+        );
+        for _ in 0..2 {
+            step(&mut game, &mixer, &mut canvas, n, &[]);
+            n += 1;
+        }
+        shoot(&canvas, "lpp_gallery");
+
+        // The next page, its first CG, and back to that page.
+        n = click(&mut game, &mut canvas, n, 700, 520);
+        n = run_until(
+            &mut game,
+            &mut canvas,
+            n,
+            60 * 10,
+            never,
+            (0, 0),
+            in_gallery,
+        );
+        assert_eq!(gallery(&game.engine).page, 1);
+        n = click(&mut game, &mut canvas, n, 90, 80);
+        assert_eq!(game.vm.vars.word(1), 20);
+        n = run_until(&mut game, &mut canvas, n, 60 * 10, never, (0, 0), at_cg);
+        shoot(&canvas, "lpp_gallery_cg");
+        n = run_until(
+            &mut game,
+            &mut canvas,
+            n,
+            60 * 30,
+            30,
+            (300, 500),
+            in_gallery,
+        );
+        assert_eq!(gallery(&game.engine).page, 1);
+
+        // The slideshow moves on by itself; a click ends it.
+        n = click(&mut game, &mut canvas, n, 200, 500);
+        n = run_until(&mut game, &mut canvas, n, 60 * 15, never, (0, 0), |e, _| {
+            e.gallery.as_ref().and_then(|g| g.slideshow) == Some(1)
+                && matches!(e.mode, Mode::CgWait { .. })
+        });
+        n = run_until(
+            &mut game,
+            &mut canvas,
+            n,
+            60 * 10,
+            30,
+            (300, 500),
+            in_gallery,
+        );
+        assert_eq!(gallery(&game.engine).slideshow, None);
+
+        // Back to the extras menu, then H mode and its first scene.
+        n = click(&mut game, &mut canvas, n, 570, 530);
+        n = run_until(&mut game, &mut canvas, n, 60 * 10, never, (0, 0), title(1));
+        n = click(&mut game, &mut canvas, n, 300, 450);
+        n = run_until(&mut game, &mut canvas, n, 60 * 10, never, (0, 0), |e, _| {
+            matches!(e.mode, Mode::Choice { .. }) && settled(e)
+        });
+        assert!(!game.in_scene());
+        if let Mode::Choice { hover, .. } = &mut game.engine.mode {
+            *hover = Some(0);
+        }
+        step(
+            &mut game,
+            &mixer,
+            &mut canvas,
+            n,
+            &[InputEvent::KeyDown(Key::Enter)],
+        );
+        n += 1;
+        n = run_until(&mut game, &mut canvas, n, 60 * 30, never, (0, 0), |e, _| {
+            matches!(e.mode, Mode::Message { .. })
+        });
+        assert!(game.in_scene());
+        game.leave_scene();
+        assert!(!game.in_scene());
+        run_until(&mut game, &mut canvas, n, 60 * 10, never, (0, 0), |e, _| {
+            matches!(e.mode, Mode::Choice { .. }) && settled(e)
+        });
+        assert!(!game.in_scene());
     }
 
     #[test]
