@@ -1,8 +1,10 @@
 //! The original's extras screens, which `extra.obj` opens: the extras
-//! menu (`sys d4`, `0x41e9f0`) and the recollection mode (`sys d2`,
-//! `0x42a4c0`). Both find what is under the pointer in an 8-bit click
-//! map (`.MAP`, `0x42b8f0`) and take the arrow keys, Enter and Escape
-//! (which a right click sends on these screens, `0x4194fa`).
+//! menu (`sys d4`, `0x41e9f0`), the CG mode (`sys d1`, `0x405390`) and
+//! the recollection mode (`sys d2`, `0x42a4c0`). They find what is under
+//! the pointer in an 8-bit click map (`.MAP`, `0x42b8f0`) and take the
+//! arrow keys, Enter and Escape (which a right click sends on these
+//! screens, `0x4194fa`). The CG and recollection modes are the same
+//! screen, an [`Album`], over different pictures.
 //!
 //! This module keeps their state and follows their input; the game
 //! draws them (see [`crate::game`]).
@@ -10,7 +12,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::system::{SCENE_INFO, SCENES};
+use crate::system::{GALLERY, SCENE_INFO, SCENES, gallery_group};
 
 /// Screen size of the click maps.
 const MAP_WIDTH: usize = 800;
@@ -128,20 +130,20 @@ impl Menu {
     }
 }
 
-/// Thumbnails on a page of the recollection mode, 4 × 3.
+/// Thumbnails on a page of an album, 4 × 3.
 pub const CELLS: usize = 12;
-/// Tabs, one per group of scenes.
+/// Tabs, one per group of pictures or scenes.
 pub const TABS: usize = 8;
-/// The tab of each scene group (`0x457d80`, by the group number of
-/// [`SCENE_INFO`]): Hiro, Mika, Saku, Yuzu, Tohk, Nana, the opening,
-/// Rinn.
+/// The tab of each group (`0x457d80` for the scenes of [`SCENE_INFO`],
+/// the same at `0x43ef88` for the pictures of [`GALLERY`]): Hiro, Mika,
+/// Saku, Yuzu, Tohk, Nana, the opening, Rinn.
 const GROUP_TAB: [usize; 10] = [usize::MAX, 6, 6, 0, 1, 2, 3, 4, 5, 7];
 /// The tab of Rinn's scenes, shown once system flag [`RINN_FLAG`] is set.
 pub const RINN_TAB: usize = 7;
-/// System flag that adds Rinn's tab (`0x42a4c0` reads `0x10e`).
+/// System flag that adds Rinn's tab (both modes read `0x10e`).
 pub const RINN_FLAG: usize = 0x10E;
 
-/// Map values of the recollection screen (`cgmode00.MAP`).
+/// Map values of both modes' screen (`cgmode00.MAP`).
 const MAP_PREV: u8 = 0x0D;
 const MAP_NEXT: u8 = 0x0E;
 const MAP_TABS: u8 = 0x0F;
@@ -157,14 +159,73 @@ fn cell_target(cell: usize) -> (i32, i32) {
     ((cell % 4) as i32 * 175 + 139, (cell / 4) as i32 * 150 + 174)
 }
 
-/// The tab of scene `index` of [`SCENES`].
-pub fn scene_tab(index: usize) -> Option<usize> {
-    let group = usize::from(SCENE_INFO.get(index)?.0);
-    GROUP_TAB.get(group).copied().filter(|&t| t < TABS)
+/// The tab of a group.
+fn group_tab(group: u8) -> Option<usize> {
+    GROUP_TAB
+        .get(usize::from(group))
+        .copied()
+        .filter(|&t| t < TABS)
 }
 
-/// Where the recollection mode stands; the program keeps it while a
-/// scene plays, and starts over when `sys d2` is given 0.
+/// The tab of scene `index` of [`SCENES`].
+pub fn scene_tab(index: usize) -> Option<usize> {
+    group_tab(SCENE_INFO.get(index)?.0)
+}
+
+/// The tab of picture `index` of [`GALLERY`].
+pub fn picture_tab(index: usize) -> Option<usize> {
+    group_tab(gallery_group(index)?)
+}
+
+/// The pictures of [`GALLERY`] the CG mode lists. The program leaves out
+/// the last two (Hiro's `hiro29`, `hiro30`) below patch level 2, the
+/// digit of `SCRIPT.DAT`'s first byte (`0x413aca`); the DVD's is 0.
+pub const CG_MODE_PICTURES: usize = 127;
+
+/// One picture the CG mode shows when a thumbnail is picked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shot {
+    /// The picture, a `.CRGB`.
+    pub name: String,
+    /// Cross-fades in (`0x40c3a0(1, 0, 1)`); otherwise cuts.
+    pub fade: bool,
+    /// Waits for any input before the next one (`0x42c1d0`).
+    pub wait: bool,
+}
+
+/// What the CG mode shows for the variants of a picture (`0x405966`):
+/// each variant seen, in order, faded in, until any input. `hiro17` is
+/// two pictures, `hiro17d` faded in and `hiro17u` cut in over it (the
+/// program pans between them with transition 7, which draws nothing on
+/// the DVD).
+pub fn cg_shots(variants: &[&str], seen: impl Fn(usize) -> bool) -> Vec<Shot> {
+    let shot = |name: String, fade, wait| Shot { name, fade, wait };
+    let mut shots = Vec::new();
+    for (k, &name) in variants.iter().enumerate() {
+        if !seen(k) {
+            continue;
+        }
+        if name == "hiro17" {
+            shots.push(shot(format!("{name}d"), true, false));
+            shots.push(shot(format!("{name}u"), false, true));
+        } else {
+            shots.push(shot(name.to_string(), true, true));
+        }
+    }
+    shots
+}
+
+/// A thumbnail of an album.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Item {
+    pub tab: usize,
+    /// It can be picked; a locked one shows its tab's `cgdNN.IMG`.
+    pub unlocked: bool,
+}
+
+/// Where an album stands. The recollection mode keeps it while a scene
+/// plays, and starts over when `sys d2` is given 0; the CG mode always
+/// starts over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {
     /// The row of tabs in front (0 or 1) and the tab in it (0–3).
@@ -187,33 +248,35 @@ impl Default for Place {
     }
 }
 
-/// What an input did to the recollection mode.
+/// What an input did to an album.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     /// The page or tab changed: draw it again.
     Redraw,
-    /// The screen closes with this answer: a scene's number + 1, or 0
-    /// for back.
-    Close(i32),
+    /// A thumbnail was picked: the index of its item.
+    Pick(usize),
+    /// Back (or Escape).
+    Back,
 }
 
-/// The recollection mode (`0x42a4c0`): eight tabs of scenes, twelve
-/// thumbnails a page, locked ones shown as their tab's `cgdNN.IMG`.
+/// The CG mode (`0x405390`) and the recollection mode (`0x42a4c0`):
+/// eight tabs of thumbnails, twelve a page, locked ones shown as their
+/// tab's `cgdNN.IMG`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Recollection {
+pub struct Album {
     map: Arc<ClickMap>,
     pub place: Place,
-    unlocked: [bool; SCENES.len()],
+    items: Vec<Item>,
     /// The thumbnail under the pointer (1-based), 0 for none.
     pub hover: usize,
     pointer: Option<(i32, i32)>,
 }
 
-impl Recollection {
-    /// Opens the screen. `previous` is the value `sys d2` is given (the
-    /// scene last picked, + 1): with 0 it starts on the first tab and
-    /// looks again at whether Rinn's tab is there.
-    pub fn open(
+impl Album {
+    /// Opens the recollection mode. `previous` is the value `sys d2` is
+    /// given (the scene last picked, + 1): with 0 it starts on the first
+    /// tab and looks again at whether Rinn's tab is there.
+    pub fn recollection(
         map: Arc<ClickMap>,
         previous: i32,
         kept: Place,
@@ -228,10 +291,38 @@ impl Recollection {
         } else {
             kept
         };
+        let items = (0..SCENES.len())
+            .map(|i| Item {
+                tab: scene_tab(i).unwrap_or(usize::MAX),
+                unlocked: unlocked[i],
+            })
+            .collect();
         Self {
             map,
             place,
-            unlocked,
+            items,
+            hover: 0,
+            pointer: None,
+        }
+    }
+
+    /// Opens the CG mode on the first tab, over the first
+    /// [`CG_MODE_PICTURES`] of [`GALLERY`]; `seen` tells which pictures
+    /// have been seen.
+    pub fn cg_mode(map: Arc<ClickMap>, rinn: bool, seen: impl Fn(usize) -> bool) -> Self {
+        let items = (0..CG_MODE_PICTURES.min(GALLERY.len()))
+            .map(|i| Item {
+                tab: picture_tab(i).unwrap_or(usize::MAX),
+                unlocked: seen(i),
+            })
+            .collect();
+        Self {
+            map,
+            place: Place {
+                rinn,
+                ..Place::default()
+            },
+            items,
             hover: 0,
             pointer: None,
         }
@@ -247,27 +338,27 @@ impl Recollection {
         }
     }
 
-    /// The scenes of the tab shown, in the table's order.
-    fn scenes(&self) -> Vec<usize> {
+    /// The items of the tab shown, in the table's order.
+    fn entries(&self) -> Vec<usize> {
         let tab = self.tab();
-        (0..SCENES.len())
-            .filter(|&i| scene_tab(i) == Some(tab))
+        (0..self.items.len())
+            .filter(|&i| self.items[i].tab == tab)
             .collect()
     }
 
     pub fn pages(&self) -> usize {
-        self.scenes().len().div_ceil(CELLS)
+        self.entries().len().div_ceil(CELLS)
     }
 
-    /// The thumbnails of the page shown: the scene and whether it is
+    /// The thumbnails of the page shown: the item and whether it is
     /// unlocked.
     pub fn cells(&self) -> Vec<(usize, bool)> {
         let start = (self.place.page.max(1) - 1) * CELLS;
-        self.scenes()
+        self.entries()
             .into_iter()
             .skip(start)
             .take(CELLS)
-            .map(|i| (i, self.unlocked[i]))
+            .map(|i| (i, self.items[i].unlocked))
             .collect()
     }
 
@@ -321,7 +412,7 @@ impl Recollection {
     fn pick(&mut self, v: u8) -> Option<Outcome> {
         match v {
             0 => None,
-            MAP_BACK => Some(Outcome::Close(0)),
+            MAP_BACK => Some(Outcome::Back),
             MAP_PREV => self.turn(-1),
             MAP_NEXT => self.turn(1),
             MAP_TABS..MAP_BACK => {
@@ -342,8 +433,8 @@ impl Recollection {
                 Some(Outcome::Redraw)
             }
             v if usize::from(v) <= CELLS => {
-                let &(scene, unlocked) = self.cells().get(usize::from(v) - 1)?;
-                unlocked.then_some(Outcome::Close(scene as i32 + 1))
+                let &(item, unlocked) = self.cells().get(usize::from(v) - 1)?;
+                unlocked.then_some(Outcome::Pick(item))
             }
             _ => None,
         }
@@ -389,7 +480,7 @@ impl Recollection {
         let sel = self.hover;
         let exists = |this: &Self, cell: usize| (1..=this.count()).contains(&cell);
         match key {
-            Key::Cancel => return Some(Outcome::Close(0)),
+            Key::Cancel => return Some(Outcome::Back),
             Key::Enter => {
                 let v = self.pointer.map_or(0, |(x, y)| self.map.at(x, y));
                 return if (1..=CELLS as u8).contains(&v) {
@@ -532,12 +623,68 @@ mod tests {
     }
 
     #[test]
+    fn cg_mode_lists_the_pictures_by_tab() {
+        let count = |tab| {
+            (0..CG_MODE_PICTURES)
+                .filter(|&i| picture_tab(i) == Some(tab))
+                .count()
+        };
+        // Hiro's 36 (without hiro29 and hiro30) fill three pages.
+        assert_eq!(count(0), 36);
+        assert_eq!(count(6), 7);
+        assert_eq!(count(RINN_TAB), 14);
+        assert_eq!((0..TABS).map(count).sum::<usize>(), CG_MODE_PICTURES);
+        let mut cg = Album::cg_mode(recollection_map(), false, |i| i == 8);
+        assert_eq!((cg.tab(), cg.pages()), (0, 3));
+        // hiro01 (locked) is the first; hiro11_11 (seen) the second.
+        assert_eq!(cg.cells()[..2], [(7, false), (8, true)]);
+        let (x, y) = cell_target(0);
+        assert_eq!(cg.click(x, y), None);
+        let (x, y) = cell_target(1);
+        assert_eq!(cg.click(x, y), Some(Outcome::Pick(8)));
+        assert_eq!(cg.key(Key::Cancel), Some(Outcome::Back));
+    }
+
+    #[test]
+    fn cg_shots_follow_the_variants_seen() {
+        let shots = cg_shots(GALLERY[9], |k| k != 1);
+        let names: Vec<&str> = shots.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "hiro09_11",
+                "hiro09_13",
+                "hiro09_21",
+                "hiro09_22",
+                "hiro09_23"
+            ]
+        );
+        assert!(shots.iter().all(|s| s.fade && s.wait));
+        let hiro17 = cg_shots(GALLERY[17], |_| true);
+        assert_eq!(
+            hiro17,
+            [
+                Shot {
+                    name: "hiro17d".into(),
+                    fade: true,
+                    wait: false
+                },
+                Shot {
+                    name: "hiro17u".into(),
+                    fade: false,
+                    wait: true
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn recollection_picks_turns_and_keeps_its_place() {
         let mut unlocked = [false; SCENES.len()];
         unlocked[1] = true;
         unlocked[3] = true;
         let map = recollection_map();
-        let mut r = Recollection::open(map.clone(), 0, Place::default(), false, unlocked);
+        let mut r = Album::recollection(map.clone(), 0, Place::default(), false, unlocked);
         // Hiro's nine scenes on one page; a locked one cannot be picked.
         assert_eq!(r.tab(), 0);
         assert_eq!(r.pages(), 1);
@@ -547,12 +694,12 @@ mod tests {
         assert_eq!(r.click(x, y), None);
         assert_eq!(r.hover, 2);
         let (x, y) = cell_target(2);
-        assert_eq!(r.click(x, y), Some(Outcome::Close(4)));
+        assert_eq!(r.click(x, y), Some(Outcome::Pick(3)));
         // The keys: right along the row, down and round, Enter picks.
-        let mut r = Recollection::open(map.clone(), 0, Place::default(), false, unlocked);
+        let mut r = Album::recollection(map.clone(), 0, Place::default(), false, unlocked);
         assert_eq!(r.key(Key::Right), None);
         assert_eq!(r.hover, 1);
-        assert_eq!(r.key(Key::Enter), Some(Outcome::Close(2)));
+        assert_eq!(r.key(Key::Enter), Some(Outcome::Pick(1)));
         assert_eq!(r.key(Key::Up), None);
         assert_eq!(r.hover, 9);
         assert_eq!(r.key(Key::Down), None);
@@ -575,14 +722,14 @@ mod tests {
         assert_eq!(r.tab(), 5);
         assert_eq!(r.click(10 + 4 * 60, 65), Some(Outcome::Redraw));
         assert_eq!(r.tab(), 0);
-        assert_eq!(r.click(770, 10), Some(Outcome::Close(0)));
+        assert_eq!(r.click(770, 10), Some(Outcome::Back));
         // Coming back from a scene keeps the place.
         r.place.col = 1;
         let kept = r.place;
-        let again = Recollection::open(map.clone(), 4, kept, true, unlocked);
+        let again = Album::recollection(map.clone(), 4, kept, true, unlocked);
         assert_eq!(again.place, kept);
         assert!(!again.place.rinn);
-        let fresh = Recollection::open(map, 0, kept, true, unlocked);
+        let fresh = Album::recollection(map, 0, kept, true, unlocked);
         assert_eq!(
             fresh.place,
             Place {

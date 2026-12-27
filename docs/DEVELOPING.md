@@ -213,17 +213,28 @@ original: its variant, its hover pictures, "Load" only with a save and
 VNRevival adds a way to change its style (the variant). Its load button opens VNRevival's load screen.
 Its extras button runs `extra.obj` as the original does (D35): the
 extras menu (`sys d4`, `0x41e9f0`: `OMAMENU00`, a cross-fade, then 500
-ms before it takes input) and the recollection mode (`sys d2`,
-`0x42a4c0`: eight tabs of scenes in two rows, twelve thumbnails a page,
-track 21, closing through wipe `0x215` to black), in
-`crates/vnr-adv2/src/omake.rs`. Both find the button under the pointer
+ms before it takes input), the CG mode (`sys d1`, `0x405390`) and the
+recollection mode (`sys d2`, `0x42a4c0`), in
+`crates/vnr-adv2/src/omake.rs`. The last two are one screen over
+different tables: eight tabs in two rows, twelve thumbnails a page,
+track 21, closing through wipe `0x215` to black. The CG mode lists the
+pictures of the gallery table (`0x436360`) with the number of their
+variants seen below each, starts on the first tab each time, and shows
+the variants seen of a picture picked, each faded in until any input
+(`hiro17` is `hiro17d` then `hiro17u`). It leaves out `hiro29` and
+`hiro30` below patch level 2 (the digit of `SCRIPT.DAT`'s first byte,
+0 on the DVD). They find the button under the pointer
 in their `.MAP` (read top-down, as `0x419f80` does) and take the
 original's keys; a right click is Escape there. A scene picked goes
 back to `extra.obj` with variable 12489 set, which opens the
 recollection mode on the same tab and page; *Scene list* in the pause
 menu does the same early, and no save is made meanwhile. Rinn's tab
-needs system flag `0x10e`. The CG and music modes (`sys d1`, `d0`) open
-VNRevival's extras for now.
+needs system flag `0x10e`. The music mode (`sys d0`) opens VNRevival's
+extras for now.
+
+The gallery's variant flags (`0x200 + 20·i + k`) count from 0, as
+`0x406540` sets them. Up to 1.3.0 VNRevival counted them from 1; its own
+`system.sav` files without flag `0xFFF` are moved down once when opened.
 
 VNRevival keeps the same records across playthroughs as the original
 (`system.sav`, imported from the original's `SAVE/SAVEFL99.SAV` the
@@ -235,8 +246,8 @@ JSON format: saves made with the original game are not read.
 Every engine function the scripts call is implemented, and each one
 has been checked against its handler in `PMAIL.EXE` (the addresses are
 in the table at the top of `crates/vnr-adv2/src/game.rs`); none rests
-on guesses from the scripts alone, except the original's CG and music
-modes (`sys d1`, `d0`), for which VNRevival's extras stand in. Pure Mail
+on guesses from the scripts alone, except the original's music mode
+(`sys d0`), for which VNRevival's extras stand in. Pure Mail
 is as close to the original as VNRevival makes it;
 the known differences are deliberate or invisible:
 

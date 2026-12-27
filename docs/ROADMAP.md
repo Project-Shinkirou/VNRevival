@@ -20,7 +20,8 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] Pop-ups checked against the original program: each plays once and holds the script; only the boot
   animation is cut by a click
 - [x] The title's Extra opens the original's own extras menu and 回想 MODE (D35)
-- [ ] The original's CG MODE (`sys d1`, `0x405390`); VNRevival's extras stand in for it
+- [x] The original's CG MODE (`sys d1`, `0x405390`); gallery variant flags now count from 0 as in the
+  original (older `system.sav` files are moved once)
 - [ ] The original's MUSIC MODE (`sys d0`, `0x41d810`); VNRevival's extras stand in for it
 
 ### Large PonPon — Overflow `MAIN.EXE` (`vnr-lpp`)

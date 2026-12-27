@@ -103,9 +103,11 @@ appears once there is a save and opens VNRevival's load screen, and
 game's extras*) and opens the game's own extras menu. Its 回想 MODE
 shows the scenes by heroine, twelve a page, with a tab for each (Page Up
 and Page Down change tab); at the end of a scene you come back to it,
-and *Scene list* in the pause menu leaves one early. CG MODE and MUSIC
-MODE open VNRevival's extras for now; closing them comes back to the
-menu. Escape or a right click goes back, as in the original. The title has several styles,
+and *Scene list* in the pause menu leaves one early. Its CG MODE shows
+the pictures the same way, with how many of each one's versions you
+have seen; pick one to see them, clicking or pressing a key for the
+next. MUSIC MODE opens VNRevival's extras for now; closing them comes
+back to the menu. Escape or a right click goes back, as in the original. The title has several styles,
 one per heroine: the game shows the one of the last ending you saw, and
 the arrows in the bottom right corner (or Left and Right) change it.
 You can pick the first style, the game's own and those of the heroines

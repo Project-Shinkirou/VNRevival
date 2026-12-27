@@ -254,3 +254,11 @@ list the same things, as D29 does for サマー・ラディッシュ・バケー
 A scene picked in the original's screens can be left from the pause menu
 back to them, and *Unlock this game's extras* opens them as it opens
 VNRevival's. 果てしなく青い、この空の下で… is the first to do so this way.
+
+**D36. A game's records keep the original's layout, even when VNRevival
+had them wrong.** Records kept across playthroughs (Pure Mail's
+`system.sav`) use exactly the original's flags, so either program can
+read the other's. When VNRevival's layout turns out to differ, it is
+fixed, and VNRevival's own files are moved to the right layout once,
+marked by a flag neither the program nor the scripts use (Pure Mail:
+`0xFFF`, for the gallery variants that 1.3.0 counted from 1).

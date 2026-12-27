@@ -301,7 +301,17 @@ enum Mode {
     /// The original's recollection mode (`sys d2`).
     Recollection {
         variable: Option<u16>,
-        view: omake::Recollection,
+        view: omake::Album,
+    },
+    /// The original's CG mode (`sys d1`).
+    CgAlbum { view: omake::Album },
+    /// The CG mode shows the pictures of a thumbnail: `shots[at]` is on
+    /// screen (or fading in); `waiting` once it waits for input.
+    CgView {
+        view: omake::Album,
+        shots: Vec<omake::Shot>,
+        at: usize,
+        waiting: bool,
     },
     /// Waiting until a frame number.
     Wait(u64),
@@ -1433,22 +1443,16 @@ impl Engine {
         self.stage_screen("OMAMENU00", &canvas);
     }
 
-    /// Stages a page of the recollection mode as `0x42ace0` draws it:
-    /// the background (`kaimode00a` once Rinn's tab is there), the row of
-    /// tabs in front, the tab shown, the page buttons greyed out at
-    /// either end, the page and the number of pages, and the thumbnails
-    /// (`.cgm`, `.cgg` under the pointer; a locked scene shows its tab's
-    /// `cgdNN.IMG`).
-    fn stage_recollection(&mut self, view: &omake::Recollection) {
+    /// Draws what both album screens share on a page: `background`
+    /// (with `a` once Rinn's tab is there), the row of tabs in front, the
+    /// tab shown, the page buttons greyed out at either end, and the page
+    /// and the number of pages.
+    fn album_canvas(&mut self, view: &omake::Album, background: &str) -> Canvas {
         let place = view.place;
         let rinn = usize::from(place.rinn);
         let mut canvas = Canvas::new(WIDTH, HEIGHT);
-        let background = if place.rinn {
-            "kaimode00a"
-        } else {
-            "kaimode00"
-        };
-        self.layer(&mut canvas, background, "crgb", 0, 0);
+        let suffix = if place.rinn { "a" } else { "" };
+        self.layer(&mut canvas, &format!("{background}{suffix}"), "crgb", 0, 0);
         let tabs = ['b', 'c', 'd', 'e'][place.row + rinn * 2];
         self.layer(&mut canvas, &format!("cgmode00{tabs}"), "char", 0, 0);
         let tab = view.tab();
@@ -1471,18 +1475,99 @@ impl Engine {
                 14,
             );
         }
-        // The locked picture of each tab (`cgd00` is the opening's).
+        canvas
+    }
+
+    /// The locked thumbnail of the tab shown (`cgd00` is the opening's).
+    fn locked_thumbnail(view: &omake::Album) -> String {
         const LOCKED: [u8; omake::TABS] = [1, 2, 3, 4, 5, 6, 0, 7];
+        format!("cgd{:02}", LOCKED[view.tab()])
+    }
+
+    /// Stages a page of the recollection mode as `0x42ace0` draws it, on
+    /// `kaimode00`; the thumbnails are `.cgm`, `.cgg` under the pointer.
+    fn stage_recollection(&mut self, view: &omake::Album) {
+        let mut canvas = self.album_canvas(view, "kaimode00");
+        let locked = Self::locked_thumbnail(view);
         for (cell, (scene, unlocked)) in view.cells().into_iter().enumerate() {
             let (x, y) = omake::cell_origin(cell);
             if unlocked {
                 let ext = if view.hover == cell + 1 { "cgg" } else { "cgm" };
                 self.layer(&mut canvas, system::SCENE_INFO[scene].1, ext, x, y);
             } else {
-                self.layer(&mut canvas, &format!("cgd{:02}", LOCKED[tab]), "img", x, y);
+                self.layer(&mut canvas, &locked, "img", x, y);
             }
         }
         self.stage_screen("kaimode00", &canvas);
+    }
+
+    /// Stages a page of the CG mode as `0x405f90` draws it, on
+    /// `cgmode00`: the thumbnails are `.cgg`, `.cgm` under the pointer,
+    /// each with the number of its variants seen and of all of them
+    /// below (`n100`–`n109`, `n10s`; the last digit of each).
+    fn stage_cg_mode(&mut self, view: &omake::Album) {
+        let mut canvas = self.album_canvas(view, "cgmode00");
+        let locked = Self::locked_thumbnail(view);
+        let all = self.player.unlock_all;
+        for (cell, (picture, unlocked)) in view.cells().into_iter().enumerate() {
+            let (x, y) = omake::cell_origin(cell);
+            let variants = system::GALLERY[picture];
+            if unlocked {
+                let ext = if view.hover == cell + 1 { "cgm" } else { "cgg" };
+                self.layer(&mut canvas, variants[0], ext, x, y);
+            } else {
+                self.layer(&mut canvas, &locked, "img", x, y);
+            }
+            let seen = (0..20)
+                .filter(|&k| (all && k < variants.len()) || self.system.variant_seen(picture, k))
+                .count();
+            let y = y + 124;
+            self.layer(
+                &mut canvas,
+                &format!("n1{:02}", seen % 10),
+                "img",
+                x + 118,
+                y,
+            );
+            self.layer(&mut canvas, "n10s", "img", x + 132, y);
+            let total = variants.len() % 10;
+            self.layer(&mut canvas, &format!("n1{total:02}"), "img", x + 146, y);
+        }
+        self.stage_screen("cgmode00", &canvas);
+    }
+
+    /// Shows a picture of the CG mode's viewer.
+    fn show_shot(&mut self, shot: &omake::Shot) {
+        self.staged = Scene {
+            background: self.assets.picture(&shot.name, &["crgb"]),
+            background_name: Some(shot.name.clone()),
+            ..Scene::default()
+        };
+        let effect = if shot.fade { Effect::Fade } else { Effect::Cut };
+        self.present(effect, transition::step(1));
+    }
+
+    /// Shows `shots[at]` (a missing picture is passed over, as the
+    /// program does), or after the last one fades back to the page.
+    fn cg_view(&mut self, view: omake::Album, shots: Vec<omake::Shot>, mut at: usize) {
+        while let Some(shot) = shots.get(at) {
+            if self.assets.picture(&shot.name, &["crgb"]).is_some() {
+                let shot = shot.clone();
+                self.show_shot(&shot);
+                self.mode = Mode::CgView {
+                    view,
+                    shots,
+                    at,
+                    waiting: false,
+                };
+                return;
+            }
+            eprintln!("{}.CRGB is missing", shot.name);
+            at += 1;
+        }
+        self.stage_cg_mode(&view);
+        self.present(Effect::Fade, transition::step(1));
+        self.mode = Mode::CgAlbum { view };
     }
 
     /// Closes the recollection mode (`0x42aaa0`): the music stops and the
@@ -1954,7 +2039,7 @@ impl Host for Engine {
                 let rinn = all || self.system.flag(omake::RINN_FLAG) != 0;
                 let unlocked = std::array::from_fn(|i| all || self.system.scene_unlocked(i));
                 let place = self.recollection_place;
-                let view = omake::Recollection::open(map, previous, place, rinn, unlocked);
+                let view = omake::Album::recollection(map, previous, place, rinn, unlocked);
                 self.recollection_place = view.place;
                 self.play_music(Some(RECOLLECTION_TRACK));
                 self.stage_recollection(&view);
@@ -1963,9 +2048,27 @@ impl Host for Engine {
                 self.mode = Mode::Recollection { variable, view };
                 return Control::Yield;
             }
-            // The original's CG mode (`d1`) and music mode (`d0`): VNRevival's
-            // extras stand in for them; closing them goes back to the menu.
-            0xD0 | 0xD1 => {
+            // The original's CG mode (`0x405390`): it plays the same
+            // music as the recollection mode and starts on the first tab.
+            0xD1 => {
+                let Some(map) = self.click_map("cgmode00.MAP") else {
+                    eprintln!("cgmode00.MAP is missing: leaving the CG mode");
+                    return Control::Continue;
+                };
+                let all = self.player.unlock_all;
+                let rinn = all || self.system.flag(omake::RINN_FLAG) != 0;
+                let system = &self.system;
+                let view = omake::Album::cg_mode(map, rinn, |i| all || system.picture_seen(i));
+                self.play_music(Some(RECOLLECTION_TRACK));
+                self.stage_cg_mode(&view);
+                self.present(Effect::Cut, 1);
+                self.window_visible = false;
+                self.mode = Mode::CgAlbum { view };
+                return Control::Yield;
+            }
+            // The original's music mode (`d0`): VNRevival's extras stand in
+            // for it; closing them goes back to the menu.
+            0xD0 => {
                 self.event = Some(SessionEvent::OpenExtras);
                 self.mode = Mode::Paused;
                 return Control::Yield;
@@ -2536,7 +2639,7 @@ impl Game {
             return;
         };
         let original = vnr_core::resolve_ci(&self.root, "SAVE/SAVEFL99.SAV");
-        match SystemData::open(dir.join("system.sav"), original.as_deref()) {
+        match SystemData::open_pure_mail(dir.join("system.sav"), original.as_deref()) {
             Ok(data) => self.engine.system = data,
             Err(e) => eprintln!("could not read the system data: {e}"),
         }
@@ -2765,7 +2868,13 @@ impl Game {
             e.history_input(frame.input, frame.number);
             return;
         }
-        if matches!(e.mode, Mode::ExtrasMenu { .. } | Mode::Recollection { .. }) {
+        if matches!(
+            e.mode,
+            Mode::ExtrasMenu { .. }
+                | Mode::Recollection { .. }
+                | Mode::CgAlbum { .. }
+                | Mode::CgView { .. }
+        ) {
             self.extras_input(frame);
             return;
         }
@@ -2965,7 +3074,9 @@ impl Game {
             | Mode::Paused
             | Mode::Ended(_)
             | Mode::ExtrasMenu { .. }
-            | Mode::Recollection { .. } => {}
+            | Mode::Recollection { .. }
+            | Mode::CgAlbum { .. }
+            | Mode::CgView { .. } => {}
         }
         if roll {
             self.engine.tick_roll(frame.number, advance);
@@ -2982,14 +3093,21 @@ impl Game {
         }
     }
 
-    /// Input on the original's extras menu and recollection mode, which
-    /// take every input. A right click is Escape there (`0x4194fa`).
+    /// Input on the original's extras screens, which take every input.
+    /// A right click is Escape there (`0x4194fa`).
     fn extras_input(&mut self, frame: &Frame<'_>) {
         enum Act {
             Point(i32, i32),
             Click(i32, i32),
             Key(omake::Key),
         }
+        // The CG mode's viewer goes on at any input (`0x42c1d0`).
+        let any = frame.input.iter().any(|event| {
+            matches!(
+                event,
+                InputEvent::MouseDown { .. } | InputEvent::KeyDown(_) | InputEvent::Wheel(_)
+            )
+        });
         let acts: Vec<Act> = frame
             .input
             .iter()
@@ -3071,8 +3189,12 @@ impl Game {
                     };
                     match outcome {
                         Some(omake::Outcome::Redraw) => redraw = true,
-                        Some(omake::Outcome::Close(value)) => {
-                            answer = Some((variable, value));
+                        Some(omake::Outcome::Pick(scene)) => {
+                            answer = Some((variable, scene as i32 + 1));
+                            break;
+                        }
+                        Some(omake::Outcome::Back) => {
+                            answer = Some((variable, 0));
                             break;
                         }
                         None => {}
@@ -3087,6 +3209,68 @@ impl Game {
                     e.close_recollection();
                 } else {
                     e.mode = Mode::Recollection { variable, view };
+                }
+            }
+            Mode::CgAlbum { mut view } => {
+                let before = view.hover;
+                let mut redraw = false;
+                let mut picked = None;
+                for act in acts {
+                    let outcome = match act {
+                        Act::Point(x, y) => {
+                            view.point(x, y);
+                            None
+                        }
+                        Act::Click(x, y) => view.click(x, y),
+                        Act::Key(key) => view.key(key),
+                    };
+                    match outcome {
+                        Some(omake::Outcome::Redraw) => redraw = true,
+                        Some(outcome) => {
+                            picked = Some(outcome);
+                            break;
+                        }
+                        None => {}
+                    }
+                }
+                match picked {
+                    Some(omake::Outcome::Pick(picture)) => {
+                        let all = e.player.unlock_all;
+                        let variants = system::GALLERY[picture];
+                        let system = &e.system;
+                        let shots =
+                            omake::cg_shots(variants, |k| all || system.variant_seen(picture, k));
+                        e.cg_view(view, shots, 0);
+                    }
+                    Some(_) => e.close_recollection(),
+                    None => {
+                        if redraw || view.hover != before {
+                            e.stage_cg_mode(&view);
+                            e.present(Effect::Cut, 1);
+                        }
+                        e.mode = Mode::CgAlbum { view };
+                    }
+                }
+            }
+            Mode::CgView {
+                view,
+                shots,
+                at,
+                waiting,
+            } => {
+                let fading = e.transition.as_ref().is_some_and(|t| !t.done(frame.number));
+                // Input while a picture fades in is dropped (`0x42c1b0`).
+                let next = !fading && (if waiting { any } else { !shots[at].wait });
+                if next {
+                    e.cg_view(view, shots, at + 1);
+                } else {
+                    let waiting = !fading && shots[at].wait;
+                    e.mode = Mode::CgView {
+                        view,
+                        shots,
+                        at,
+                        waiting,
+                    };
                 }
             }
             other => e.mode = other,
@@ -3610,7 +3794,10 @@ impl Session for Game {
         self.engine.history_view.is_some()
             || matches!(
                 self.engine.mode,
-                Mode::ExtrasMenu { .. } | Mode::Recollection { .. }
+                Mode::ExtrasMenu { .. }
+                    | Mode::Recollection { .. }
+                    | Mode::CgAlbum { .. }
+                    | Mode::CgView { .. }
             )
     }
 
@@ -3728,10 +3915,7 @@ impl Session for Game {
             .enumerate()
             .map(|(i, variants)| GalleryEntry {
                 variants: (0..variants.len())
-                    .map(|k| {
-                        system.variant_seen(i, k + 1)
-                            || (k == 0 && system.picture_seen(i) && variants.len() == 1)
-                    })
+                    .map(|k| system.variant_seen(i, k))
                     .collect(),
             })
             .collect()
@@ -5376,16 +5560,94 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let mv = |x, y| [InputEvent::MouseMove { x, y }];
+        let key = |k| [InputEvent::KeyDown(k)];
         step(&mut game, &mixer, &mut canvas, n, &mv(223, 163));
         n += 1;
         assert_eq!(hover(&game), 1);
-        // The CG mode is VNRevival's gallery for now; closing it comes back.
+        // The CG mode: Hiro's 36 pictures on three pages.
         step(&mut game, &mixer, &mut canvas, n, &[click_at(223, 163)]);
         n += 1;
-        let paused = |g: &Game| g.engine.mode == Mode::Paused;
-        let events = run_until(&mut game, &mixer, &mut canvas, &mut n, 3000, false, paused);
-        assert_eq!(events, [SessionEvent::OpenExtras]);
-        game.dismissed();
+        let in_cg_mode = |g: &Game| matches!(g.engine.mode, Mode::CgAlbum { .. });
+        run_until(
+            &mut game,
+            &mixer,
+            &mut canvas,
+            &mut n,
+            3000,
+            false,
+            in_cg_mode,
+        );
+        let cg = |g: &Game| match &g.engine.mode {
+            Mode::CgAlbum { view } | Mode::CgView { view, .. } => view.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(game.engine.music, Some(RECOLLECTION_TRACK));
+        let v = cg(&game);
+        assert!(v.place.rinn);
+        assert_eq!((v.tab(), v.pages(), v.cells().len()), (0, 3, 12));
+        assert!(v.cells().iter().all(|&(_, unlocked)| unlocked));
+        let cell = |i| {
+            let (x, y) = omake::cell_origin(i);
+            (x + 80, y + 60)
+        };
+        let (x, y) = cell(1);
+        step(&mut game, &mixer, &mut canvas, n, &mv(x, y));
+        n += 1;
+        assert_eq!(cg(&game).hover, 2);
+        shoot(&game.engine.shown_canvas, "omake-cg");
+        // hiro01 has one picture: it fades in, waits, and the page fades
+        // back.
+        let (x, y) = cell(0);
+        step(&mut game, &mixer, &mut canvas, n, &[click_at(x, y)]);
+        n += 1;
+        let viewing = |at: usize| move |g: &Game| matches!(g.engine.mode, Mode::CgView { at: a, waiting: true, .. } if a == at);
+        run_until(
+            &mut game,
+            &mixer,
+            &mut canvas,
+            &mut n,
+            600,
+            false,
+            viewing(0),
+        );
+        assert_eq!(game.engine.shown.background_name.as_deref(), Some("hiro01"));
+        shoot(&game.engine.shown_canvas, "omake-cg-view");
+        step(&mut game, &mixer, &mut canvas, n, &[click_at(x, y)]);
+        n += 1;
+        assert!(in_cg_mode(&game));
+        assert!(game.engine.transition.is_some());
+        // hiro17 is its lower half faded in, then its upper half.
+        let (x, y) = cell(10);
+        step(&mut game, &mixer, &mut canvas, n, &[click_at(x, y)]);
+        n += 1;
+        assert_eq!(
+            game.engine.shown.background_name.as_deref(),
+            Some("hiro17d")
+        );
+        run_until(
+            &mut game,
+            &mixer,
+            &mut canvas,
+            &mut n,
+            600,
+            false,
+            viewing(1),
+        );
+        assert_eq!(
+            game.engine.shown.background_name.as_deref(),
+            Some("hiro17u")
+        );
+        step(&mut game, &mixer, &mut canvas, n, &key(Key::Space));
+        n += 1;
+        assert!(in_cg_mode(&game));
+        step(&mut game, &mixer, &mut canvas, n, &key(Key::PageDown));
+        n += 1;
+        let v = cg(&game);
+        assert_eq!((v.tab(), v.pages(), v.cells().len()), (1, 2, 12));
+        // Escape goes back to the menu.
+        step(&mut game, &mixer, &mut canvas, n, &key(Key::Escape));
+        n += 1;
+        assert_eq!(game.engine.music, None);
         run_until(&mut game, &mixer, &mut canvas, &mut n, 3000, false, in_menu);
         let until = match &game.engine.mode {
             Mode::ExtrasMenu { ready, .. } => *ready + 1,
@@ -5427,7 +5689,6 @@ mod tests {
         n += 1;
         assert_eq!(view(&game).hover, 1);
         shoot(&game.engine.shown_canvas, "omake-recollection");
-        let key = |k| [InputEvent::KeyDown(k)];
         step(&mut game, &mixer, &mut canvas, n, &key(Key::PageDown));
         n += 1;
         let v = view(&game);
