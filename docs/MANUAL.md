@@ -106,8 +106,9 @@ and Page Down change tab); at the end of a scene you come back to it,
 and *Scene list* in the pause menu leaves one early. Its CG MODE shows
 the pictures the same way, with how many of each one's versions you
 have seen; pick one to see them, clicking or pressing a key for the
-next. MUSIC MODE opens VNRevival's extras for now; closing them comes
-back to the menu. Escape or a right click goes back, as in the original. The title has several styles,
+next. Its MUSIC MODE plays any track: click a title to pick it and
+again to play it, or use the player (Up and Down pick, Enter plays and
+pauses, Space stops, Tab turns repeat on and off). Escape or a right click goes back, as in the original. The title has several styles,
 one per heroine: the game shows the one of the last ending you saw, and
 the arrows in the bottom right corner (or Left and Right) change it.
 You can pick the first style, the game's own and those of the heroines

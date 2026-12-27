@@ -313,6 +313,18 @@ enum Mode {
         at: usize,
         waiting: bool,
     },
+    /// The original's music mode (`sys d0`). It takes input from frame
+    /// `ready` on; a button pressed shows until a frame, then the screen
+    /// is drawn again (or closes, for the exit). Input meanwhile waits in
+    /// `queued` (`None` for input that orders nothing). `carry` keeps
+    /// the time of the loop's turns between frames.
+    Music {
+        music: Box<omake::MusicMode>,
+        ready: u64,
+        pressed: Option<(u64, omake::Order)>,
+        queued: Vec<Option<omake::Order>>,
+        carry: u64,
+    },
     /// Waiting until a frame number.
     Wait(u64),
     /// A pop-up plays until a frame number; when `cut`, a click ends it
@@ -1590,6 +1602,189 @@ impl Engine {
         };
     }
 
+    /// A frame of the music mode: the input queued is carried out (each
+    /// pressed button holding the rest back), then the loop turns as
+    /// many times as fit in the frame.
+    fn music_mode_frame(
+        &mut self,
+        now: u64,
+        mut music: Box<omake::MusicMode>,
+        ready: u64,
+        mut pressed: Option<(u64, omake::Order)>,
+        mut queued: Vec<Option<omake::Order>>,
+        mut carry: u64,
+    ) {
+        loop {
+            if let Some((until, order)) = pressed {
+                if now < until {
+                    break;
+                }
+                pressed = None;
+                if order == omake::Order::Exit {
+                    // Drawn whole without the title, then wiped to black.
+                    self.play_music(None);
+                    self.stage_music_mode(&music, false);
+                    self.present(Effect::Cut, 1);
+                    self.close_recollection();
+                    return;
+                }
+                self.stage_music_mode(&music, true);
+                self.present(Effect::Cut, 1);
+                let playing = self.music_mode_playing(&music);
+                music.heard(playing);
+            }
+            if queued.is_empty() {
+                break;
+            }
+            let Some(order) = queued.remove(0) else {
+                let playing = self.music_mode_playing(&music);
+                music.heard(playing);
+                continue;
+            };
+            let playing = self.music_mode_playing(&music);
+            let sound = music.order(order, playing);
+            self.music_mode_sound(sound, music.paused);
+            match order.pressed() {
+                Some(name) => {
+                    self.draw_over_shown(name);
+                    pressed = Some((now + Self::frames_in(omake::MUSIC_PRESS_MS), order));
+                }
+                None => {
+                    self.stage_music_mode(&music, true);
+                    self.present(Effect::Cut, 1);
+                    let playing = self.music_mode_playing(&music);
+                    music.heard(playing);
+                }
+            }
+        }
+        if pressed.is_none() && now >= ready {
+            let per_turn = u64::from(vnr_core::FPS) * omake::MUSIC_TURN_MS;
+            carry += 1000;
+            let turns = carry / per_turn;
+            carry %= per_turn;
+            let playing = self.music_mode_playing(&music);
+            let step =
+                (u64::from(vnr_core::audio::SAMPLE_RATE) * omake::MUSIC_TURN_MS / 1000) as usize;
+            for k in 0..turns as usize {
+                let sample = (self.mixer.as_ref()).and_then(|m| m.sample(CHANNEL_MUSIC, k * step));
+                if music.turn(playing, sample)
+                    && let Some(lamp) = music.lamp
+                {
+                    self.draw_over_shown(lamp);
+                }
+            }
+        }
+        self.mode = Mode::Music {
+            music,
+            ready,
+            pressed,
+            queued,
+            carry,
+        };
+    }
+
+    /// Frames in `ms` milliseconds.
+    fn frames_in(ms: u64) -> u64 {
+        ms * u64::from(vnr_core::FPS) / 1000
+    }
+
+    /// Opens the music mode (`0x41d810`): the music stops, flag `0x103`
+    /// flips (the dial), and the screen comes at once.
+    fn open_music_mode(&mut self) -> bool {
+        let Some(map) = self.click_map("MUSMODE00.MAP") else {
+            eprintln!("MUSMODE00.MAP is missing: leaving the music mode");
+            return false;
+        };
+        self.play_music(None);
+        let more = self.system.flag(omake::MUSIC_MORE_FLAG) != 0;
+        let dial_b = self.system.flag(omake::MUSIC_DIAL_FLAG) != 0;
+        self.system
+            .set_flag(omake::MUSIC_DIAL_FLAG, i32::from(!dial_b));
+        self.store_system();
+        let music = omake::MusicMode::new(map, more, dial_b);
+        self.stage_music_mode(&music, true);
+        self.present(Effect::Cut, 1);
+        self.window_visible = false;
+        self.mode = Mode::Music {
+            music: Box::new(music),
+            ready: self.frame + Self::frames_in(omake::MUSIC_OPEN_MS),
+            pressed: None,
+            queued: Vec::new(),
+            carry: 0,
+        };
+        true
+    }
+
+    /// The music mode's music plays (and is not paused).
+    fn music_mode_playing(&self, music: &omake::MusicMode) -> bool {
+        !music.paused && (self.mixer.as_ref()).is_some_and(|m| m.is_playing(CHANNEL_MUSIC))
+    }
+
+    /// Stages the music mode drawn whole (`0x41e1f0`): the background,
+    /// the dial, `musmode27a` while repeating, `musmode24a` while the
+    /// music plays, and with `title` the title of the row picked.
+    fn stage_music_mode(&mut self, music: &omake::MusicMode, title: bool) {
+        let mut canvas = Canvas::new(WIDTH, HEIGHT);
+        let background = if music.more {
+            "musmode00d"
+        } else {
+            "musmode00b"
+        };
+        self.layer(&mut canvas, background, "crgb", 0, 0);
+        let dial = if music.dial_b {
+            "musmode28b"
+        } else {
+            "musmode28a"
+        };
+        self.layer(&mut canvas, dial, "char", 0, 0);
+        if music.repeat {
+            self.layer(&mut canvas, "musmode27a", "char", 0, 0);
+        }
+        if self.music_mode_playing(music) {
+            self.layer(&mut canvas, "musmode24a", "char", 0, 0);
+        }
+        if title && (1..=music.rows).contains(&music.picked) {
+            let name = omake::MUSIC_TITLES[music.picked - 1];
+            self.layer(&mut canvas, name, "char", 0, 0);
+        }
+        self.stage_screen(background, &canvas);
+    }
+
+    /// Draws `name` (`.CHAR`) over the screen shown, as the music mode
+    /// draws its pressed buttons and lamp.
+    fn draw_over_shown(&mut self, name: &str) {
+        let mut canvas = self.shown_canvas.clone();
+        self.layer(&mut canvas, name, "char", 0, 0);
+        let background = self.shown.background_name.clone().unwrap_or_default();
+        self.stage_screen(&background, &canvas);
+        self.present(Effect::Cut, 1);
+    }
+
+    /// Does what an order of the music mode asks of the music. Its
+    /// tracks are not marked heard (the mode lists them all).
+    fn music_mode_sound(&mut self, sound: omake::Sound, paused: bool) {
+        match sound {
+            omake::Sound::Keep => {}
+            omake::Sound::Stop => self.play_music(None),
+            omake::Sound::Play { track, looping } => {
+                self.music = None;
+                let clip = self.assets.sound(&format!("mm{track:03}")).map(|clip| {
+                    match (looping, clip.is_looping()) {
+                        (true, false) => Arc::new((*clip).clone().looping_from(0)),
+                        (false, true) => Arc::new((*clip).clone().without_loop()),
+                        _ => clip,
+                    }
+                });
+                self.play(CHANNEL_MUSIC, clip);
+            }
+            omake::Sound::Pause => {
+                if let Some(mixer) = &self.mixer {
+                    mixer.set_paused(CHANNEL_MUSIC, paused);
+                }
+            }
+        }
+    }
+
     /// Moves the title style `delta` places among the available ones and
     /// keeps the pick.
     fn restyle(&mut self, delta: i32) {
@@ -2066,12 +2261,12 @@ impl Host for Engine {
                 self.mode = Mode::CgAlbum { view };
                 return Control::Yield;
             }
-            // The original's music mode (`d0`): VNRevival's extras stand in
-            // for it; closing them goes back to the menu.
+            // The original's music mode (`0x41d810`).
             0xD0 => {
-                self.event = Some(SessionEvent::OpenExtras);
-                self.mode = Mode::Paused;
-                return Control::Yield;
+                if self.open_music_mode() {
+                    return Control::Yield;
+                }
+                return Control::Continue;
             }
             0xD5 => {
                 let variable = args.iter().find_map(|&v| vm.variable_ref(v));
@@ -2874,6 +3069,7 @@ impl Game {
                 | Mode::Recollection { .. }
                 | Mode::CgAlbum { .. }
                 | Mode::CgView { .. }
+                | Mode::Music { .. }
         ) {
             self.extras_input(frame);
             return;
@@ -3076,7 +3272,8 @@ impl Game {
             | Mode::ExtrasMenu { .. }
             | Mode::Recollection { .. }
             | Mode::CgAlbum { .. }
-            | Mode::CgView { .. } => {}
+            | Mode::CgView { .. }
+            | Mode::Music { .. } => {}
         }
         if roll {
             self.engine.tick_roll(frame.number, advance);
@@ -3272,6 +3469,39 @@ impl Game {
                         waiting,
                     };
                 }
+            }
+            Mode::Music {
+                music,
+                ready,
+                pressed,
+                mut queued,
+                carry,
+            } => {
+                if frame.number >= ready {
+                    queued.extend(frame.input.iter().filter_map(|event| match *event {
+                        InputEvent::MouseDown {
+                            button: MouseButton::Left,
+                            x,
+                            y,
+                        } => Some(music.click(x, y)),
+                        InputEvent::MouseDown {
+                            button: MouseButton::Right,
+                            ..
+                        } => Some(Some(omake::Order::Exit)),
+                        InputEvent::MouseDown { .. } => Some(None),
+                        InputEvent::KeyDown(key) => Some(omake::Order::of_key(match key {
+                            Key::Up => 0x26,
+                            Key::Down => 0x28,
+                            Key::Enter => 0x0D,
+                            Key::Escape => 0x1B,
+                            Key::Space => 0x20,
+                            Key::Tab => 0x09,
+                            _ => 0,
+                        })),
+                        _ => None,
+                    }));
+                }
+                e.music_mode_frame(frame.number, music, ready, pressed, queued, carry);
             }
             other => e.mode = other,
         }
@@ -3659,6 +3889,17 @@ impl Session for Game {
                 frame.canvas.blend_from(&self.engine.shown_canvas, 255);
             }
         }
+        // The music mode's scope, drawn straight on the window.
+        if let Mode::Music { music, .. } = &self.engine.mode
+            && music.scope_shown
+            && self.engine.transition.is_none()
+        {
+            let scope = &music.scope;
+            let (w, h) = (omake::Scope::WIDTH as u32, omake::Scope::HEIGHT as u32);
+            frame
+                .canvas
+                .copy_rgba(omake::Scope::X, omake::Scope::Y, w, h, &scope.rgba);
+        }
         for popup in &self.engine.popups {
             popup.draw(frame.canvas, frame.number);
         }
@@ -3798,6 +4039,7 @@ impl Session for Game {
                     | Mode::Recollection { .. }
                     | Mode::CgAlbum { .. }
                     | Mode::CgView { .. }
+                    | Mode::Music { .. }
             )
     }
 
@@ -5497,7 +5739,7 @@ mod tests {
     }
 
     /// The title's "Extra" runs `extra.obj` as the original does: its
-    /// extras menu, its recollection mode, a scene from it that can be
+    /// extras menu, its CG and music modes, its recollection mode, a scene from it that can be
     /// left back to the same tab, and back to the title (needs
     /// `ADV2_GAME_DIR`).
     #[test]
@@ -5657,6 +5899,90 @@ mod tests {
             step(&mut game, &mixer, &mut canvas, n, &[]);
             n += 1;
         }
+        // The music mode: the list and the player, after half a second.
+        step(&mut game, &mixer, &mut canvas, n, &[click_at(402, 394)]);
+        n += 1;
+        let music = |g: &Game| match &g.engine.mode {
+            Mode::Music { music, .. } => Some((**music).clone()),
+            _ => None,
+        };
+        let in_music = |g: &Game| matches!(g.engine.mode, Mode::Music { .. });
+        run_until(
+            &mut game,
+            &mixer,
+            &mut canvas,
+            &mut n,
+            3000,
+            false,
+            in_music,
+        );
+        let m = music(&game).expect("the music mode");
+        assert_eq!((m.rows, m.picked, m.repeat), (23, 0, true));
+        assert_eq!(
+            game.engine.shown.background_name.as_deref(),
+            Some("musmode00b")
+        );
+        assert!(!mixer.is_playing(CHANNEL_MUSIC));
+        let dial = game.engine.system.flag(omake::MUSIC_DIAL_FLAG);
+        assert_eq!(dial != 0, !m.dial_b);
+        let until = match &game.engine.mode {
+            Mode::Music { ready, .. } => *ready,
+            _ => unreachable!(),
+        };
+        while n < until {
+            step(&mut game, &mixer, &mut canvas, n, &[]);
+            n += 1;
+        }
+        // Down picks the first row (its button shows pressed for a
+        // moment), Enter plays it.
+        step(&mut game, &mixer, &mut canvas, n, &key(Key::Down));
+        n += 1;
+        step(&mut game, &mixer, &mut canvas, n, &key(Key::Enter));
+        n += 1;
+        assert_eq!(music(&game).unwrap().picked, 1);
+        assert!(!mixer.is_playing(CHANNEL_MUSIC));
+        for _ in 0..20 {
+            step(&mut game, &mixer, &mut canvas, n, &[]);
+            n += 1;
+        }
+        assert!(mixer.is_playing(CHANNEL_MUSIC));
+        let mut out = vec![0i16; 4410 * 2];
+        mixer.mix(&mut out);
+        step(&mut game, &mixer, &mut canvas, n, &[]);
+        n += 1;
+        assert!(music(&game).unwrap().scope_shown);
+        shoot(&canvas, "omake-music");
+        // Enter pauses; a click on the row picked plays it again.
+        step(&mut game, &mixer, &mut canvas, n, &key(Key::Enter));
+        n += 1;
+        for _ in 0..10 {
+            step(&mut game, &mixer, &mut canvas, n, &[]);
+            n += 1;
+        }
+        assert!(music(&game).unwrap().paused);
+        step(&mut game, &mixer, &mut canvas, n, &[click_at(100, 100)]);
+        n += 1;
+        let m = music(&game).unwrap();
+        assert!(!m.paused && m.picked == 1);
+        assert!(mixer.is_playing(CHANNEL_MUSIC));
+        // Escape stops the music and wipes back to the menu.
+        step(&mut game, &mixer, &mut canvas, n, &key(Key::Escape));
+        n += 1;
+        while game.engine.transition.is_none() {
+            step(&mut game, &mixer, &mut canvas, n, &[]);
+            n += 1;
+        }
+        assert!(!mixer.is_playing(CHANNEL_MUSIC));
+        run_until(&mut game, &mixer, &mut canvas, &mut n, 3000, false, in_menu);
+        let until = match &game.engine.mode {
+            Mode::ExtrasMenu { ready, .. } => *ready + 1,
+            _ => unreachable!(),
+        };
+        while n < until {
+            step(&mut game, &mixer, &mut canvas, n, &[]);
+            n += 1;
+        }
+
         step(&mut game, &mixer, &mut canvas, n, &mv(575, 163));
         n += 1;
         assert_eq!(hover(&game), 2);

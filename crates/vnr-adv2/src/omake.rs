@@ -1,10 +1,11 @@
 //! The original's extras screens, which `extra.obj` opens: the extras
-//! menu (`sys d4`, `0x41e9f0`), the CG mode (`sys d1`, `0x405390`) and
-//! the recollection mode (`sys d2`, `0x42a4c0`). They find what is under
-//! the pointer in an 8-bit click map (`.MAP`, `0x42b8f0`) and take the
-//! arrow keys, Enter and Escape (which a right click sends on these
-//! screens, `0x4194fa`). The CG and recollection modes are the same
-//! screen, an [`Album`], over different pictures.
+//! menu (`sys d4`, `0x41e9f0`), the CG mode (`sys d1`, `0x405390`),
+//! the recollection mode (`sys d2`, `0x42a4c0`), and the music mode
+//! (`sys d0`, `0x41d810`). They find what is under the pointer in an
+//! 8-bit click map (`.MAP`, `0x42b8f0`) and take the arrow keys, Enter
+//! and Escape (which a right click sends on these screens, `0x4194fa`).
+//! The CG and recollection modes are the same screen, an [`Album`], over
+//! different pictures; the music mode is a [`MusicMode`].
 //!
 //! This module keeps their state and follows their input; the game
 //! draws them (see [`crate::game`]).
@@ -548,6 +549,357 @@ impl Album {
     }
 }
 
+/// Rows of the music mode's list (`0x41d9d3` makes them buttons 1–24).
+pub const MUSIC_ROWS: usize = 24;
+/// Rows shown without flag `0x102` (with it, all 24).
+pub const MUSIC_ROWS_FIRST: usize = 23;
+/// The flag that adds the last row and turns the background to
+/// `musmode00d`.
+pub const MUSIC_MORE_FLAG: usize = 0x102;
+/// The flag the music mode flips each time it opens; it picks the dial
+/// picture, `musmode28a` or `musmode28b`.
+pub const MUSIC_DIAL_FLAG: usize = 0x103;
+/// Music track (`MM%03d`) of each row, from the first (`0x41d810` locals).
+pub const MUSIC_TRACKS: [i32; MUSIC_ROWS] = [
+    25, 21, 17, 20, 14, 16, 18, 3, 19, 1, 2, 12, 13, 4, 24, 15, 8, 11, 10, 26, 31, 32, 33, 23,
+];
+/// The title picture of each row (`.CHAR`, from the table at `0x41e030`).
+pub const MUSIC_TITLES: [&str; MUSIC_ROWS] = [
+    "musmode01",
+    "musmode02",
+    "musmode03",
+    "musmode04",
+    "musmode05",
+    "musmode06",
+    "musmode07",
+    "musmode08",
+    "musmode09",
+    "musmode10",
+    "musmode11",
+    "musmode12",
+    "musmode13",
+    "musmode14",
+    "musmode15",
+    "musmode16",
+    "musmode17",
+    "musmode18",
+    "musmode19",
+    "musmode20",
+    "musmode29",
+    "musmode30",
+    "musmode31",
+    "musmode21",
+];
+/// Where the rows are: `x`, the first `y`, width and height (each row
+/// is one height below the last).
+const MUSIC_ROW_RECT: (i32, i32, i32, i32) = (37, 91, 372, 20);
+/// Milliseconds the screen waits after it opens before it takes input.
+pub const MUSIC_OPEN_MS: u64 = 500;
+/// Milliseconds a pressed button stays on screen.
+pub const MUSIC_PRESS_MS: u64 = 100;
+/// Milliseconds per turn of the screen's loop (`0x42c220(2)`).
+pub const MUSIC_TURN_MS: u64 = 2;
+/// Turns of the loop between two looks at the play lamp.
+const MUSIC_LAMP_TURNS: u32 = 220;
+
+/// A command of the music mode: its buttons in `MUSMODE00.MAP` (25–30)
+/// or the keys, and the rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// Button 25, Escape.
+    Exit,
+    /// Button 26, Down: the next row, round; the music stops.
+    Next,
+    /// Button 27, Enter: plays the row picked, or pauses and goes on.
+    Play,
+    /// Button 28, Space: the music stops.
+    Stop,
+    /// Button 29, Up: the previous row, round; the music stops.
+    Prev,
+    /// Button 30, Tab: repeat on or off; the music stops.
+    Repeat,
+    /// A row (1–24): a click picks it, a click on the one picked plays it.
+    Row(usize),
+}
+
+impl Order {
+    /// The order of a key (a virtual-key code), if any.
+    pub fn of_key(code: u8) -> Option<Self> {
+        Some(match code {
+            0x26 => Self::Prev,
+            0x28 => Self::Next,
+            0x0D => Self::Play,
+            0x1B => Self::Exit,
+            0x20 => Self::Stop,
+            0x09 => Self::Repeat,
+            _ => return None,
+        })
+    }
+
+    /// The pressed picture a button shows for a moment (`.CHAR`), if any.
+    pub fn pressed(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Exit => "musmode22",
+            Self::Next => "musmode23",
+            Self::Play => "musmode24",
+            Self::Stop => "musmode25",
+            Self::Prev => "musmode26",
+            Self::Repeat => "musmode27",
+            Self::Row(_) => return None,
+        })
+    }
+}
+
+/// What the music should do after an order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sound {
+    Keep,
+    Stop,
+    /// Plays a track, looping when the repeat is on.
+    Play {
+        track: i32,
+        looping: bool,
+    },
+    /// Pauses (or goes on) as [`MusicMode::paused`] now says.
+    Pause,
+}
+
+/// The music mode's scope (`0x41de80`): 184 × 72 pixels drawn straight
+/// on the window, each turn of the loop. A turn darkens every pixel by
+/// half and lights, in each column, the step between two samples of
+/// the music taken one turn apart.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Scope {
+    samples: Vec<i32>,
+    /// RGBA, top to bottom.
+    pub rgba: Vec<u8>,
+}
+
+impl fmt::Debug for Scope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Scope({:?})", self.samples.last())
+    }
+}
+
+impl Scope {
+    pub const WIDTH: usize = 184;
+    pub const HEIGHT: usize = 72;
+    /// Where the window shows it.
+    pub const X: i32 = 433;
+    pub const Y: i32 = 179;
+
+    fn new() -> Self {
+        let mut rgba = vec![0; Self::WIDTH * Self::HEIGHT * 4];
+        rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        Self {
+            samples: vec![0; Self::WIDTH],
+            rgba,
+        }
+    }
+
+    /// The row lit for a step from sample `a` to `b`: the middle, 2 rows
+    /// lower per 1820 up.
+    pub fn row(a: i32, b: i32) -> usize {
+        let step = (b - a).abs() / 1820 * 2;
+        let row = if b >= a { 36 + step } else { 36 - step };
+        row.clamp(0, Self::HEIGHT as i32 - 1) as usize
+    }
+
+    /// One turn with the music at `sample`.
+    pub fn push(&mut self, sample: i32) {
+        self.samples.rotate_left(1);
+        self.samples[Self::WIDTH - 1] = sample;
+        for p in self.rgba.chunks_exact_mut(4) {
+            p[0] >>= 1;
+            p[1] >>= 1;
+            p[2] >>= 1;
+        }
+        for x in 0..Self::WIDTH - 1 {
+            let y = Self::row(self.samples[x], self.samples[x + 1]);
+            let at = (y * Self::WIDTH + x) * 4;
+            self.rgba[at..at + 3].fill(255);
+        }
+    }
+}
+
+/// The original's music mode (`sys d0`, `0x41d810`): a list of tracks on
+/// `musmode00b` (`musmode00d` with flag `0x102`, which adds a row) and a
+/// player, with no unlocking. It waits half a second, then loops: keys,
+/// clicks, a sample of the music for the scope, and every 220 turns a
+/// look at the play lamp. A button shows pressed for 0.1 s, then the
+/// screen is drawn again: background, dial, `musmode27a` while repeating,
+/// `musmode24a` while playing, and the title of the row picked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MusicMode {
+    map: Arc<ClickMap>,
+    /// Rows in the list.
+    pub rows: usize,
+    /// The row picked (1–rows), 0 for none.
+    pub picked: usize,
+    /// Repeat (on when it opens).
+    pub repeat: bool,
+    /// Dial `musmode28b` instead of `28a`.
+    pub dial_b: bool,
+    /// Background `musmode00d` instead of `00b` (flag `0x102`).
+    pub more: bool,
+    /// The music is paused (`0x404f10`).
+    pub paused: bool,
+    /// The lamp drawn over the screen since it was last drawn whole:
+    /// `musmode24a` or `24b`.
+    pub lamp: Option<&'static str>,
+    /// While paused, the lamp blinks: the next one is `24b`.
+    blink_b: bool,
+    /// The scope shows silence until the next look at the lamp (it
+    /// was paused at the last one).
+    quiet: bool,
+    /// The music played at the last input; when it ends, the next look
+    /// turns the lamp off.
+    played: bool,
+    /// Turns since the last input or look.
+    turns: u32,
+    pub scope: Scope,
+    /// Whether the scope was drawn yet.
+    pub scope_shown: bool,
+}
+
+impl MusicMode {
+    pub fn new(map: Arc<ClickMap>, more: bool, dial_b: bool) -> Self {
+        Self {
+            map,
+            rows: if more { MUSIC_ROWS } else { MUSIC_ROWS_FIRST },
+            picked: 0,
+            repeat: true,
+            dial_b,
+            more,
+            paused: false,
+            lamp: None,
+            blink_b: false,
+            quiet: false,
+            played: false,
+            turns: 0,
+            scope: Scope::new(),
+            scope_shown: false,
+        }
+    }
+
+    /// The order of a click, if any: the rows come before the map's
+    /// buttons.
+    pub fn click(&self, x: i32, y: i32) -> Option<Order> {
+        let (left, top, w, h) = MUSIC_ROW_RECT;
+        if (left..left + w).contains(&x) && y >= top {
+            let row = ((y - top) / h) as usize + 1;
+            if row <= MUSIC_ROWS {
+                return Some(Order::Row(row));
+            }
+        }
+        match self.map.at(x, y) {
+            25 => Some(Order::Exit),
+            26 => Some(Order::Next),
+            27 => Some(Order::Play),
+            28 => Some(Order::Stop),
+            29 => Some(Order::Prev),
+            30 => Some(Order::Repeat),
+            _ => None,
+        }
+    }
+
+    /// Carries out an order; `playing` is whether the music plays (not
+    /// paused). The screen is then drawn whole (`lamp` cleared).
+    pub fn order(&mut self, order: Order, playing: bool) -> Sound {
+        let track = |picked: usize| MUSIC_TRACKS.get(picked.wrapping_sub(1)).copied();
+        let sound = match order {
+            Order::Exit => Sound::Keep,
+            Order::Prev => {
+                self.picked = if self.picked <= 1 {
+                    self.rows
+                } else {
+                    self.picked - 1
+                };
+                Sound::Stop
+            }
+            Order::Next => {
+                self.picked = if self.picked == 0 || self.picked == self.rows {
+                    1
+                } else {
+                    self.picked + 1
+                };
+                Sound::Stop
+            }
+            Order::Stop => Sound::Stop,
+            Order::Repeat => {
+                self.repeat = !self.repeat;
+                Sound::Stop
+            }
+            Order::Play if !playing && !self.paused => match track(self.picked) {
+                Some(track) => Sound::Play {
+                    track,
+                    looping: self.repeat,
+                },
+                None => Sound::Keep,
+            },
+            Order::Play => {
+                self.paused = !self.paused;
+                Sound::Pause
+            }
+            Order::Row(row) if !(1..=self.rows).contains(&row) => Sound::Keep,
+            Order::Row(row) if row == self.picked => Sound::Play {
+                track: MUSIC_TRACKS[row - 1],
+                looping: self.repeat,
+            },
+            Order::Row(row) => {
+                self.picked = row;
+                Sound::Stop
+            }
+        };
+        if matches!(sound, Sound::Stop | Sound::Play { .. }) {
+            self.paused = false;
+        }
+        if order != Order::Exit {
+            self.lamp = None;
+        }
+        sound
+    }
+
+    /// After any key or click (`0x41da0c`): the turns start again.
+    pub fn heard(&mut self, playing: bool) {
+        if playing {
+            self.played = true;
+        }
+        self.turns = 0;
+    }
+
+    /// One turn of the loop with the music at `sample` (`None` when it
+    /// does not play): whether the lamp changed.
+    pub fn turn(&mut self, playing: bool, sample: Option<i16>) -> bool {
+        let mut changed = false;
+        self.turns += 1;
+        if self.turns == MUSIC_LAMP_TURNS {
+            self.turns = 0;
+            if self.paused {
+                self.lamp = Some(if self.blink_b {
+                    "musmode24b"
+                } else {
+                    "musmode24a"
+                });
+                self.blink_b = !self.blink_b;
+                self.quiet = true;
+                changed = true;
+            } else {
+                self.quiet = false;
+                if self.played && !playing {
+                    self.lamp = Some("musmode24b");
+                    self.played = false;
+                    changed = true;
+                }
+            }
+        }
+        let sample = if self.quiet { 0 } else { sample.unwrap_or(0) };
+        self.scope.push(i32::from(sample));
+        self.scope_shown = true;
+        changed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -737,5 +1089,112 @@ mod tests {
                 ..Place::default()
             }
         );
+    }
+
+    /// A map with the music mode's exit and player buttons.
+    fn music_map() -> Arc<ClickMap> {
+        let mut values = vec![255u8; MAP_WIDTH * MAP_HEIGHT];
+        for (i, v) in (25u8..=30).enumerate() {
+            let x0 = 450 + i * 40;
+            for y in 140..160 {
+                values[y * MAP_WIDTH + x0..y * MAP_WIDTH + x0 + 30].fill(v);
+            }
+        }
+        // The map has buttons under the list too; the rows come first.
+        values[100 * MAP_WIDTH + 50] = 27;
+        Arc::new(ClickMap::new(800, 600, values).unwrap())
+    }
+
+    #[test]
+    fn the_music_mode_picks_plays_and_pauses() {
+        let mut m = MusicMode::new(music_map(), false, false);
+        assert_eq!((m.rows, m.picked, m.repeat), (23, 0, true));
+        assert_eq!(m.click(50, 100), Some(Order::Row(1)));
+        assert_eq!(m.click(408, 91 + 23 * 20 + 19), Some(Order::Row(24)));
+        assert_eq!(m.click(460, 150), Some(Order::Exit));
+        assert_eq!(m.click(460 + 5 * 40, 150), Some(Order::Repeat));
+        assert_eq!(m.click(10, 10), None);
+        assert_eq!(Order::of_key(0x09), Some(Order::Repeat));
+        assert_eq!(Order::Stop.pressed(), Some("musmode25"));
+        // Nothing picked: Enter plays nothing.
+        assert_eq!(m.order(Order::Play, false), Sound::Keep);
+        // Up from nothing goes to the last row; down from it, the first.
+        assert_eq!(m.order(Order::Prev, false), Sound::Stop);
+        assert_eq!(m.picked, 23);
+        m.order(Order::Next, false);
+        assert_eq!(m.picked, 1);
+        let first = Sound::Play {
+            track: 25,
+            looping: true,
+        };
+        assert_eq!(m.order(Order::Play, false), first);
+        // Enter again pauses, then goes on.
+        assert_eq!(m.order(Order::Play, true), Sound::Pause);
+        assert!(m.paused);
+        assert_eq!(m.order(Order::Play, false), Sound::Pause);
+        assert!(!m.paused);
+        // A row is picked by one click and played by a second.
+        assert_eq!(m.order(Order::Row(8), true), Sound::Stop);
+        assert_eq!(m.picked, 8);
+        assert_eq!(m.order(Order::Row(24), false), Sound::Keep);
+        m.order(Order::Repeat, false);
+        let eighth = Sound::Play {
+            track: 3,
+            looping: false,
+        };
+        assert_eq!(m.order(Order::Row(8), false), eighth);
+        // Flag 0x102 adds the 24th row.
+        let mut more = MusicMode::new(music_map(), true, true);
+        more.order(Order::Prev, false);
+        assert_eq!(more.picked, 24);
+    }
+
+    #[test]
+    fn the_music_modes_lamp_blinks_while_paused_and_goes_off_at_the_end() {
+        let mut m = MusicMode::new(music_map(), false, false);
+        m.order(Order::Next, false);
+        m.order(Order::Play, false);
+        m.heard(true);
+        m.order(Order::Play, true);
+        m.heard(false);
+        let look = |m: &mut MusicMode, playing| {
+            let changed = (0..MUSIC_LAMP_TURNS)
+                .map(|_| m.turn(playing, Some(0)))
+                .collect::<Vec<_>>();
+            assert!(changed[..changed.len() - 1].iter().all(|&c| !c));
+            changed[changed.len() - 1]
+        };
+        assert!(look(&mut m, false));
+        assert_eq!(m.lamp, Some("musmode24a"));
+        assert!(look(&mut m, false));
+        assert_eq!(m.lamp, Some("musmode24b"));
+        // Going on; the track then ends by itself.
+        m.order(Order::Play, false);
+        m.heard(true);
+        assert_eq!(m.lamp, None);
+        assert!(!look(&mut m, true));
+        assert!(look(&mut m, false));
+        assert_eq!(m.lamp, Some("musmode24b"));
+        assert!(!look(&mut m, false));
+    }
+
+    #[test]
+    fn the_scope_lights_the_step_between_samples() {
+        assert_eq!(Scope::row(0, 0), 36);
+        assert_eq!(Scope::row(0, 1819), 36);
+        assert_eq!(Scope::row(0, 1820), 38);
+        assert_eq!(Scope::row(1820 * 3, 0), 30);
+        assert_eq!(Scope::row(-30000, 30000), 71);
+        assert_eq!(Scope::row(30000, -30000), 0);
+        let mut scope = Scope::new();
+        let lit = |s: &Scope, x: usize, y: usize| s.rgba[(y * Scope::WIDTH + x) * 4];
+        scope.push(0);
+        assert_eq!(lit(&scope, 0, 36), 255);
+        assert_eq!(lit(&scope, Scope::WIDTH - 1, 36), 0);
+        scope.push(1820 * 5);
+        // The last step went up: ten rows lower; the old light fades.
+        assert_eq!(lit(&scope, Scope::WIDTH - 2, 46), 255);
+        assert_eq!(lit(&scope, Scope::WIDTH - 2, 36), 127);
+        assert_eq!(scope.rgba[3], 255);
     }
 }

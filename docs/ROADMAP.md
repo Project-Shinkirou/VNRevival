@@ -22,7 +22,7 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] The title's Extra opens the original's own extras menu and 回想 MODE (D35)
 - [x] The original's CG MODE (`sys d1`, `0x405390`); gallery variant flags now count from 0 as in the
   original (older `system.sav` files are moved once)
-- [ ] The original's MUSIC MODE (`sys d0`, `0x41d810`); VNRevival's extras stand in for it
+- [x] The original's MUSIC MODE (`sys d0`, `0x41d810`), with its scope
 
 ### Large PonPon — Overflow `MAIN.EXE` (`vnr-lpp`)
 - [x] Every engine function, checked against the original program; MIDI music

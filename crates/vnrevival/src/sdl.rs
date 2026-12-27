@@ -53,6 +53,7 @@ fn key(code: Keycode) -> Option<Key> {
         Keycode::PAGEUP => Key::PageUp,
         Keycode::PAGEDOWN => Key::PageDown,
         Keycode::BACKSPACE => Key::Backspace,
+        Keycode::TAB => Key::Tab,
         Keycode::F1 => Key::F(1),
         Keycode::F2 => Key::F(2),
         Keycode::F3 => Key::F(3),

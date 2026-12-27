@@ -569,6 +569,24 @@ impl Mixer {
         )
     }
 
+    /// The left sample a channel will play `ahead` frames from now (from
+    /// where it stands while paused), before its volume, while it plays
+    /// a clip; past the end of a looping clip it goes on from its loop.
+    pub fn sample(&self, channel: usize, ahead: usize) -> Option<i16> {
+        let state = self.lock();
+        let voice = state.channels.get(channel)?.as_ref()?;
+        let Source::Clip(clip) = &voice.source else {
+            return None;
+        };
+        let frames = clip.frames();
+        let mut at = voice.frame + if voice.paused { 0 } else { ahead };
+        if at >= frames {
+            let start = clip.loop_start?;
+            at = start + (at - frames) % (frames - start).max(1);
+        }
+        clip.samples.get(at * 2).copied()
+    }
+
     /// Volume applied to everything (0..=[`FULL_VOLUME`]).
     pub fn set_master_volume(&self, volume: u16) {
         self.lock().master = volume;
@@ -711,6 +729,25 @@ mod tests {
         mixer.mix(&mut out);
         assert_eq!(mixer.peak(0, 2), Some(300));
         assert_eq!(mixer.peak(0, 10), Some(7000));
+    }
+
+    #[test]
+    fn sample_looks_ahead_and_round_the_loop() {
+        let mixer = Mixer::new(2);
+        assert_eq!(mixer.sample(0, 0), None);
+        let clip = Clip::stereo(vec![1, -1, 2, -2, 3, -3, 4, -4]);
+        mixer.play(0, Arc::new(clip.clone()), 10);
+        let mut out = [0i16; 2];
+        mixer.mix(&mut out);
+        assert_eq!(mixer.sample(0, 0), Some(2));
+        assert_eq!(mixer.sample(0, 2), Some(4));
+        assert_eq!(mixer.sample(0, 3), None);
+        mixer.play(0, Arc::new(clip.looping_from(2)), 10);
+        mixer.mix(&mut out);
+        assert_eq!(mixer.sample(0, 3), Some(3));
+        assert_eq!(mixer.sample(0, 4), Some(4));
+        mixer.set_paused(0, true);
+        assert_eq!(mixer.sample(0, 3), Some(2));
     }
 
     #[test]

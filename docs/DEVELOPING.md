@@ -229,8 +229,23 @@ original's keys; a right click is Escape there. A scene picked goes
 back to `extra.obj` with variable 12489 set, which opens the
 recollection mode on the same tab and page; *Scene list* in the pause
 menu does the same early, and no save is made meanwhile. Rinn's tab
-needs system flag `0x10e`. The music mode (`sys d0`) opens VNRevival's
-extras for now.
+needs system flag `0x10e`.
+
+The music mode (`sys d0`, `0x41d810`) lists 23 tracks with no unlocking
+(24, on `musmode00d`, with system flag `0x102`), each row a button of
+its own over `MUSMODE00.MAP`, whose values 25–30 are the exit and the
+player: next, play/pause, stop, previous, repeat (Down, Enter, Space,
+Up, Tab; repeat starts on and stops the music, as next and previous
+do). One click picks a row, a second plays it. It stops the music when
+it opens, flips flag `0x103` (dial `musmode28a` or `28b`) and waits
+500 ms; a pressed button shows for 100 ms before the screen is drawn
+again. Its loop turns every 2 ms: every 220 turns it blinks the play
+lamp while paused, or turns it off once a track has ended. Each turn
+the scope (`0x41de80`, 184 × 72 at 433, 179, drawn on the window)
+halves its pixels and lights, per column, the row
+`36 ± 2·(Δ/1820)` of the step between two samples of the music one
+turn apart. Its tracks are not marked heard. Closing it stops the
+music and wipes `0x215` to black.
 
 The gallery's variant flags (`0x200 + 20·i + k`) count from 0, as
 `0x406540` sets them. Up to 1.3.0 VNRevival counted them from 1; its own
@@ -246,8 +261,7 @@ JSON format: saves made with the original game are not read.
 Every engine function the scripts call is implemented, and each one
 has been checked against its handler in `PMAIL.EXE` (the addresses are
 in the table at the top of `crates/vnr-adv2/src/game.rs`); none rests
-on guesses from the scripts alone, except the original's music mode
-(`sys d0`), for which VNRevival's extras stand in. Pure Mail
+on guesses from the scripts alone. Pure Mail
 is as close to the original as VNRevival makes it;
 the known differences are deliberate or invisible:
 

@@ -34,6 +34,7 @@ pub enum Key {
     PageUp,
     PageDown,
     Backspace,
+    Tab,
     /// Function keys F1–F12.
     F(u8),
     /// A letter key, lowercase (`'a'`–`'z'`), or a digit (`'0'`–`'9'`,
