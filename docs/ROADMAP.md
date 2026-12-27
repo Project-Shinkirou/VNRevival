@@ -19,6 +19,9 @@ when a step is done. Settled choices are in [DECISIONS.md](DECISIONS.md).
 - [x] Complete in 0.7.0
 - [x] Pop-ups checked against the original program: each plays once and holds the script; only the boot
   animation is cut by a click
+- [x] The title's Extra opens the original's own extras menu and 回想 MODE (D35)
+- [ ] The original's CG MODE (`sys d1`, `0x405390`); VNRevival's extras stand in for it
+- [ ] The original's MUSIC MODE (`sys d0`, `0x41d810`); VNRevival's extras stand in for it
 
 ### Large PonPon — Overflow `MAIN.EXE` (`vnr-lpp`)
 - [x] Every engine function, checked against the original program; MIDI music

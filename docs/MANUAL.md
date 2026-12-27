@@ -100,7 +100,12 @@ If you prefer the game's own title screen, set *System → At start* to
 the game's title. Its buttons then work as in the original: "Load"
 appears once there is a save and opens VNRevival's load screen, and
 "Extra" appears once the original would show it (or with *Unlock this
-game's extras*) and opens VNRevival's extras. The title has several styles,
+game's extras*) and opens the game's own extras menu. Its 回想 MODE
+shows the scenes by heroine, twelve a page, with a tab for each (Page Up
+and Page Down change tab); at the end of a scene you come back to it,
+and *Scene list* in the pause menu leaves one early. CG MODE and MUSIC
+MODE open VNRevival's extras for now; closing them comes back to the
+menu. Escape or a right click goes back, as in the original. The title has several styles,
 one per heroine: the game shows the one of the last ending you saw, and
 the arrows in the bottom right corner (or Left and Right) change it.
 You can pick the first style, the game's own and those of the heroines

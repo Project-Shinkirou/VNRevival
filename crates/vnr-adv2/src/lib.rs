@@ -16,6 +16,7 @@ pub mod ini;
 pub mod mods;
 pub mod movie;
 pub mod names;
+pub mod omake;
 pub mod options;
 pub mod pc;
 pub mod roll;

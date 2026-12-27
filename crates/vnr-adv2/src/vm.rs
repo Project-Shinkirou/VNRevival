@@ -197,6 +197,13 @@ impl Machine {
         self.halted = false;
     }
 
+    /// Drops the stack and the logged strings, to leave a script from
+    /// anywhere (even inside a function) for another.
+    pub fn clear_stack(&mut self) {
+        self.stack.clear();
+        self.log.clear();
+    }
+
     /// The state needed to resume later; scripts are referred to by id.
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {

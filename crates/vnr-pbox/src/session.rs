@@ -2733,6 +2733,9 @@ mod tests {
             let (x, y) = centre(&play, button);
             assert_eq!(play.history_button(x, y), Some(button), "at {x},{y}");
         }
+        // Where `rire.CHAR` draws them: close at the top, then the arrows.
+        assert!((126..=144).contains(&centre(&play, BarButton::Close).1));
+        assert!((207..=234).contains(&centre(&play, BarButton::PageBack).1));
         let (x, y) = centre(&play, BarButton::Back);
         frame(&mut play, &mut canvas, &[InputEvent::MouseMove { x, y }]);
         assert_eq!(view(&play).hover, Some(BarButton::Back));
