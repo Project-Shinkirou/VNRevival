@@ -9,71 +9,195 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
-**VNRevival** plays old visual novels on today's computers. Their
-original engines were made for Windows 98 and often no longer run on
-current systems, or run badly. VNRevival is a new engine that
-reimplements them: it reads the data files of **your own copy** of a game
-and plays its original scripts on Windows, macOS and Linux, much as
+<p align="center">
+  <b>Old Japanese visual novels, played from their original scripts on today's computers.</b><br>
+  <a href="https://github.com/Yamato6/VNRevival/releases/latest">Download</a> ·
+  <a href="docs/MANUAL.md">User manual</a> ·
+  <a href="#supported-games">Supported games</a> ·
+  <a href="https://yamato6.github.io/VNRevival-web/">Website</a>
+</p>
+
+Their original engines were made for Windows 98 and often no longer run
+on current systems, or run badly. **VNRevival** is a new engine that
+reimplements them: it reads the data files of **your own copy** of a
+game and plays its original scripts on Windows, macOS and Linux, much as
 [ScummVM](https://www.scummvm.org/) does for adventure games.
 
-VNRevival does not come with any game. You need a legal copy of the game.
-
-Downloads, the user manual and the developer notes are also on the
-**[website](https://yamato6.github.io/VNRevival-web/)**.
+> [!NOTE]
+> VNRevival does not come with any game. You need a legal copy of the game.
 
 <table>
   <tr>
-    <td><img src="docs/images/game.png" alt="Pure Mail running in VNRevival"></td>
-    <td><img src="docs/images/library.png" alt="The game library"></td>
+    <td width="25%"><img src="docs/images/games/pure-mail.png" alt="Pure Mail"></td>
+    <td width="25%"><img src="docs/images/games/large-ponpon.png" alt="Large PonPon"></td>
+    <td width="25%"><img src="docs/images/games/hateshinaku-aoi.png" alt="果てしなく青い、この空の下で…。"></td>
+    <td width="25%"><img src="docs/images/games/snow-radish.png" alt="Snow Radish Vacation"></td>
   </tr>
   <tr>
-    <td><img src="docs/images/history.png" alt="The message history, with voices"></td>
-    <td><img src="docs/images/settings.png" alt="Text settings with a live preview"></td>
+    <td><img src="docs/images/games/imouto-de-ikou.png" alt="妹でいこう！"></td>
+    <td><img src="docs/images/games/pleasure-box.png" alt="ぷれじゃ〜ボックス"></td>
+    <td><img src="docs/images/games/summer-radish.png" alt="サマー・ラディッシュ・バケーション！！"></td>
+    <td><img src="docs/images/games/pure-mail-chat.png" alt="The in-game PC chat of Pure Mail"></td>
   </tr>
 </table>
 
-## Features
+## How it works
 
-* **Runs the original scripts.** Each supported engine is reimplemented
-  from its own bytecode, with the original timings, transitions, music,
-  voices and movies.
-* **Windows, macOS and Linux.** One program with no installer, in a
-  window of any size or full screen, always keeping the picture's shape.
-* **Sharper than the original.** The text and menus are drawn at the
-  window's resolution, and optional filters enlarge the pictures cleanly,
-  smooth the movies and clean up the sound ([below](#picture-and-sound)).
-* **One interface for every game.** A game library, save anywhere,
-  a message history that replays voices, auto mode, skipping that stops
-  at unread text, a CG gallery, a music room and scene replay.
-* **Easy to read.** Modern Japanese fonts, adjustable text size and line
-  spacing, outlined text, a high-contrast mode and window opacity.
-* **Translations as mods.** Fan translations install next to the game
+```
+   your game folder                    VNRevival                         you
+ ┌──────────────────┐   ┌───────────────────────────────────────┐
+ │ PACK/  DATA*.TCD │   │  detect ──► engine backend            │   ┌────────────┐
+ │ scripts, CGs,    │──►│             (original bytecode,       │──►│  Windows   │
+ │ voices, music,   │   │              timings and effects)     │   │  macOS     │
+ │ movies           │   │                  │                    │   │  Linux     │
+ └──────────────────┘   │                  ▼                    │   └────────────┘
+     read only,         │  shared interface: library, saves,    │
+     never changed      │  history, extras, settings, mods      │
+                        └───────────────────────────────────────┘
+```
+
+* **One backend per engine**, rebuilt from the original program, so a
+  game plays with its own timings, transitions, music, voices and movies.
+* **One interface for every game**: library, save anywhere, a history
+  that replays voices, auto mode, skip to unread text, CG gallery, music
+  room and scene replay.
+* **Sharper than the original**: text and menus are drawn at the
+  window's resolution; optional filters enlarge the pictures, smooth the
+  movies and clean up the sound.
+* **Easy to read**: modern Japanese fonts, text size and line spacing,
+  outlines, a high-contrast mode, and an interface in English, Spanish
+  and Japanese.
+* **Translations as mods**: fan translations install next to the game
   without changing any of its files.
 
-## Picture and sound
+## Supported games
 
-Old visual novels were drawn for 640 × 480 or 800 × 600 screens and
-their sound was compressed for CD-ROMs. VNRevival keeps the original look by default and
-offers a few **optional improvements**, all off until you turn them on in
-*Settings*:
+| Game | Year | Engine | Status |
+|---|:-:|---|:-:|
+| [Pure Mail](https://yamato6.github.io/VNRevival-web/games/pure-mail/) (DVD edition) | 2001 | OverflowADV2 | ✅ Complete |
+| [Large PonPon](https://yamato6.github.io/VNRevival-web/games/large-ponpon/) | 1999 | Overflow `MAIN.EXE` | ✅ Complete |
+| [果てしなく青い、この空の下で…。](https://yamato6.github.io/VNRevival-web/games/hateshinaku-aoi/)[完全版] | — | TOPCAT TCD3 | ✅ Complete |
+| [Snow Radish Vacation](https://yamato6.github.io/VNRevival-web/games/snow-radish/) | 2001 | OverflowADV3 | ✅ Complete |
+| [妹でいこう！](https://yamato6.github.io/VNRevival-web/games/imouto-de-ikou/) | 2002 | Overflow MainSystem | ✅ Complete |
+| [ぷれじゃ〜ボックス](https://yamato6.github.io/VNRevival-web/games/pleasure-box/) | 2001 | OverflowADV2 build 201 | ✅ Complete |
+| [サマー・ラディッシュ・バケーション！！](https://yamato6.github.io/VNRevival-web/games/summer-radish/) Ver1.1 | 2004 | Overflow MainSystem (XML) | ✅ Complete |
 
-| Setting | Where | What it does |
+**Complete** means playable from start to finish on the original
+scripts, with every engine function the scripts use implemented and
+checked against the original program, and automated tests that play
+published walkthroughs to the endings. Each game's page on the
+[website](https://yamato6.github.io/VNRevival-web/) has the details.
+
+<details>
+<summary><b>What each game keeps from the original</b></summary>
+
+* **Pure Mail** — the opening movie, the in-game PC (chat, mail,
+  letters) and the endings' staff roll; its own extras menu, CG,
+  music and recollection modes can be opened next to VNRevival's.
+* **Large PonPon** — the title, the map, the heart menu, the original's
+  message window, choices and log, animated mouths and the staff roll.
+  Its MIDI music plays through the bundled SoundFont, so it sounds close
+  to, not exactly like, the original's synthesizer.
+* **果てしなく青い** — the three bookmarks and the season select, the
+  message windows (also written vertically), its history, settings and
+  save screens, the extra story and the opening movie.
+* **Snow Radish Vacation** — the title, the uniform select, the map with
+  its clock, the falling snow of the opening, and transitions drawn as
+  the original's CPU module draws them.
+* **妹でいこう！** — the logo and title with its extras, the message window
+  with its buttons and turning orbs, its backlog, manga symbols, mouths
+  moving with the voice, mask wipes and the opening movie.
+* **ぷれじゃ〜ボックス** — the start menu with its two hosts, the quiz
+  (クイズDEぽんぽん) and the typing game (ピュアチャッター) with romaji or
+  kana input, the Pure Mail side story and the after-stories.
+* **サマー・ラディッシュ・バケーション！！** — the title with its two pages, the
+  maps of the day, the night and the shop, the CG, sound and replay
+  modes; it loads the original's saves and counts what was read and
+  unlocked there.
+
+</details>
+
+More engines are planned. To ask for a game, open a
+[game request](https://github.com/Yamato6/VNRevival/issues/new/choose).
+
+## Download and play
+
+```
+ 1. Download            2. Add game…              3. Play
+ ┌───────────────┐      ┌──────────────────┐      ┌──────────────────┐
+ │ .zip   Windows│      │ choose the folder│      │ click its card   │
+ │ .dmg   macOS  │ ───► │ where your game  │ ───► │ in the library   │
+ │ .AppImage     │      │ is installed     │      │                  │
+ │ .tar.gz Linux │      └──────────────────┘      └──────────────────┘
+ └───────────────┘
+```
+
+Get the package for your system from the
+[latest release](https://github.com/Yamato6/VNRevival/releases/latest)
+(macOS 11 or newer, Intel and Apple Silicon). No installer is needed.
+
+<p align="center">
+  <img src="docs/images/library.png" alt="The game library" width="720">
+</p>
+
+<details>
+<summary><b>Which folder to choose for each game</b></summary>
+
+| Game | The folder that holds |
+|---|---|
+| Pure Mail | `PMAIL.EXE` and `PACK` |
+| Large PonPon | `MAIN.EXE`, `MAINSYS.INI` and `PACK` |
+| 果てしなく青い | `AO_VO.exe`, `AO_VO.TSD` and the `DATA*.TCD` files |
+| Snow Radish Vacation | `OF_ADV3.EXE`, `OF_ADV3.INI` and `PACK` |
+| 妹でいこう！ | `MainSystem.exe`, `GAME.INI`, `pack` and `module` |
+| ぷれじゃ〜ボックス | `pleasure.exe`, `OF_ADV21.INI` and `pack` |
+| サマー・ラディッシュ・バケーション！！ | `SummerRadish.exe`, `PACK` and `module` |
+
+</details>
+
+<details>
+<summary><b>First launch, files and command line</b></summary>
+
+The packages are not signed by Microsoft or notarised by Apple, so the
+first launch may need *Run anyway* (Windows) or *Open Anyway* (macOS);
+the manual shows how. Settings, saves and mods are kept in your user
+folder (`%APPDATA%\VNRevival` on Windows); the game's own folder is
+only read.
+
+```sh
+vnrevival run "<game folder>"     # go straight to a game
+vnrevival detect "<folder>"       # tell which game a folder holds
+vnrevival --help                  # every other option
+```
+
+</details>
+
+### Controls
+
+| Action | Mouse | Keyboard |
 |---|---|---|
-| **Upscaling: Smooth** | System | Enlarges the game's picture once, straight to the window's real size, with a Lanczos filter instead of a blurry stretch. |
-| **Upscaling: Sharp** | System | The same, then lightly sharpens edges (AMD FidelityFX CAS). Best on large screens. |
-| **Smooth movie blocks** | System | Evens out the small steps along the block edges of the game's movies (skies, flat areas) while keeping real edges. |
-| **Reduce hiss** | Sound | Lowers the hiss of the compressed sound where it is quiet (ends of words, breaths, fades) and leaves louder passages untouched. |
+| Next message | left click | Enter or Space |
+| Skip (hold) | | Ctrl |
+| Auto mode | pause menu | A |
+| Hide the message window | middle button | |
+| Pause menu | right click | Escape |
+| History | wheel up | Page Up |
+| Save / load / settings | pause menu | F2 / F3 / F4 |
+| Full screen | | Alt+Enter |
 
-Whatever the settings:
+The **[user manual](docs/MANUAL.md)** explains everything else: saves,
+every setting, fonts, where your files are kept, and what to do if
+something goes wrong.
 
-* The game's text (messages, names, choices) and VNRevival's own screens
-  are always drawn sharp at the window's resolution, up to 2560 × 1440.
-* The picture keeps its shape in any window size; **Alt+Enter** switches
-  to full screen.
-* Sounds that stop or are replaced fade out in a few milliseconds instead
-  of clicking, and loud moments are limited instead of distorting.
+## Features in detail
 
-## Playing
+<p align="center">
+  <img src="docs/images/history.png" alt="The message history, with voices" width="49%">
+  <img src="docs/images/settings.png" alt="Text settings with a live preview" width="49%">
+</p>
+
+<details>
+<summary><b>Playing</b> — library, saves, history, auto mode, extras</summary>
 
 * **Library.** Add a game once by choosing its folder; VNRevival
   recognises it and lists it with a picture and when you last played.
@@ -91,33 +215,36 @@ Whatever the settings:
   replay fill in as you play. Progress made with the original program
   counts too, or *Unlock this game's extras* opens everything (per game,
   and without touching your real progress).
-* **Game options.** Pure Mail and Large PonPon ask for the hero's name at
-  a new game, as the originals did, with Japanese input through your
-  system's IME. Large PonPon's own options (PonPon mode, per-heroine
-  pictures, which characters are voiced) are there too, and
-  果てしなく青い keeps its own settings screen next to VNRevival's.
-  Snow Radish Vacation keeps its own title, map, uniform select and
-  history screens, and 妹でいこう！ keeps its own backlog and offers the
-  switches of the original's option screen (hair-down pictures, manga
-  symbols, which characters are voiced). ぷれじゃ〜ボックス is its own
-  menus from the start, plays its music as MIDI or recorded as you
-  choose, and keeps its quiz and typing game options as the original
-  keeps them. サマー・ラディッシュ・バケーション！！ keeps its own title, uniform
-  select, maps and CG, sound and replay modes, loads the original's saves,
-  and offers its voice and body hair switches per character.
+* **Game options.** Each game keeps the options of its original: the
+  hero's name at a new game (with Japanese input through your system's
+  IME), which characters are voiced, alternative pictures, and the
+  games' own option screens where they had one.
 
-| Action | Mouse | Keyboard |
-|---|---|---|
-| Next message | left click | Enter or Space |
-| Skip (hold) | | Ctrl |
-| Auto mode | pause menu | A |
-| Hide the message window | middle button | |
-| Pause menu | right click | Escape |
-| History | wheel up | Page Up |
-| Save / load / settings | pause menu | F2 / F3 / F4 |
-| Full screen | | Alt+Enter |
+</details>
 
-## Text and accessibility
+<details>
+<summary><b>Picture and sound</b> — optional upscaling and cleanup</summary>
+
+Old visual novels were drawn for 640 × 480 or 800 × 600 screens and
+their sound was compressed for CD-ROMs. VNRevival keeps the original
+look by default; these improvements are off until you turn them on in
+*Settings*:
+
+| Setting | What it does |
+|---|---|
+| **Upscaling: Smooth** | Enlarges the picture once, straight to the window's real size, with a Lanczos filter instead of a blurry stretch. |
+| **Upscaling: Sharp** | The same, then lightly sharpens edges (AMD FidelityFX CAS). Best on large screens. |
+| **Smooth movie blocks** | Evens out the block edges of the game's movies (skies, flat areas) while keeping real edges. |
+| **Reduce hiss** | Lowers the hiss of the compressed sound where it is quiet and leaves louder passages untouched. |
+
+Whatever the settings, text and menus are drawn sharp at the window's
+resolution (up to 2560 × 1440), the picture keeps its shape in any
+window size, and sounds that stop fade out instead of clicking.
+
+</details>
+
+<details>
+<summary><b>Text and accessibility</b> — fonts, size, contrast, speed</summary>
 
 * **Fonts.** Noto Sans JP comes with VNRevival; Noto Serif JP, BIZ UDP
   fonts, Yu Gothic and Meiryo are used when installed, and *Original*
@@ -131,7 +258,10 @@ Whatever the settings:
 * **Reading speed.** Text speed up to instant, auto mode speed, and
   whether auto mode waits for voices.
 
-## Languages and translations
+</details>
+
+<details>
+<summary><b>Languages and translations</b> — interface languages, translation mods</summary>
 
 * **Interface in English, Spanish and Japanese.** Any of its wording can
   be replaced with your own through a `lang/<code>.json` file.
@@ -145,52 +275,7 @@ Whatever the settings:
 The [user manual](docs/MANUAL.md#translations) explains how to install
 one and how to make your own.
 
-## Supported games
-
-| Engine | Games | Status |
-|---|---|---|
-| OverflowADV2 | [Pure Mail](https://yamato6.github.io/VNRevival-web/games/pure-mail/) (Overflow, 2001), DVD edition | Playable from start to finish on its original scripts, including the opening movie, the in-game PC (chat, mail, letters) and the endings' staff roll. Every engine function is implemented and checked against the original program, so it plays as close to the original as it can; what differs is VNRevival's own menus (saves, extras, options) in place of the original's. |
-| Overflow `MAIN.EXE` | [Large PonPon](https://yamato6.github.io/VNRevival-web/games/large-ponpon/) (Overflow, 1999) | Playable from start to finish on its original scripts, with the title, the map, the heart menu, the original's message window, choices and log, every transition, animated mouths and the staff roll. Every engine function is implemented and checked against the original program. Its MIDI music plays through the bundled SoundFont, so it sounds close to, not exactly like, the original's synthesizer. Automated tests play two published walkthroughs to every ending (every heroine's, with and without a child where there is one, メルチナ's, all five together, the head nurse's, and さつき's over four playthroughs in a row), with their epilogues and staff roll, and a route of their own reaches the bad ending. |
-| TOPCAT TCD3 (`AO_VO.exe`) | [果てしなく青い、この空の下で…。](https://yamato6.github.io/VNRevival-web/games/hateshinaku-aoi/)[完全版] (TOPCAT) | Playable from start to finish on its original scripts, with the original's own screens: the three bookmarks and the season select, the message windows (also written vertically), the buttons under them, its history, settings and save screens, the extra story and the opening movie. Every command the scripts use is implemented and checked against the original program. Automated tests play a published walkthrough to every heroine's true and bad ending, the extra story and the after-stories of the expert clear. |
-| OverflowADV3 (`OF_ADV3.EXE`) | [Snow Radish Vacation](https://yamato6.github.io/VNRevival-web/games/snow-radish/) (Overflow, 2001) | Playable from start to finish on its original scripts, with the original's own screens: the title, the uniform select, the map with its clock, the message window, choices and history, the falling snow of the opening and the staff roll. Its transitions are drawn as the original's CPU module draws them (dissolves, mosaic, slides, figures walking in). Scene replay offers the scenes the original saved for itself, plus the opening and the ending. Automated tests play a published walkthrough to 神楽's happy ending and the two endings that branch from it, checking the map's clock at every visit, and replay every scene to its end. |
-| Overflow MainSystem (`MainSystem.exe`) | [妹でいこう！](https://yamato6.github.io/VNRevival-web/games/imouto-de-ikou/) (Overflow, 2002) | Playable from start to finish on its original scripts, with the original's own title (the logo, the cover and its menu with the extras), message window with its buttons and turning orbs, name plates, choices, its backlog, manga symbols, mouths moving with the voice, every transition (fades, cross-fades and mask wipes), the opening movie and the staff roll. Every command the scripts use is implemented and checked against the original program, and the gallery, music room and scene replay follow the original's own tables. Automated tests play two published walkthroughs to every heroine's ending through the staff roll, in the order the routes open, and replay every scene to its end. |
-| OverflowADV2 build 201 (`pleasure.exe`) | [ぷれじゃ〜ボックス](https://yamato6.github.io/VNRevival-web/games/pleasure-box/) (Overflow, 2001) | Playable from start to finish on its original scripts, with the original's own screens: the start menu with its two hosts, the message and choice windows of every style, the quiz (クイズDEぽんぽん) and the typing game (ピュアチャッター) with their opponents, lessons, options and score sheets, the Pure Mail side story with its title, the after-stories' switches, the staff room, the oden stall, its history and the staff roll. VNRevival adds a scene list of its own: every episode, opponent and day that shows an event picture. Every engine function the scripts use is implemented and checked against the original program; the typing game reads the keys by their place on a Japanese keyboard, as the original does, for romaji or kana input. Automated tests reach every ending of the side story, beat every opponent of both games, open every after-story, show every message the scripts can reach and replay every scene to its end. |
-| Overflow MainSystem with XML scripts (`SummerRadish.exe`) | [サマー・ラディッシュ・バケーション！！](https://yamato6.github.io/VNRevival-web/games/summer-radish/) Ver1.1 (Overflow, 2004) | Playable from start to finish on its original scripts, with the original's own screens: the title with its two pages, the uniform select, the maps of the day, the night and the shop with the faces of who is where, the message window with its buttons and name plates, choices, mouths moving with the voice, every wipe, the opening movie, the staff roll and the CG, sound and replay modes. Its saves keep the original's format: the original's own saves can be loaded, what was read and unlocked in the original counts, and the game can go back to the previous choice or on from any line of the history. With the original fonts each character speaks in their own. Every function the scripts call is implemented and checked against the original program. Automated tests play a published walkthrough, plus a route of their own to the twins' ending, to all eight endings, opening every scene and picture, and replay every scene to its end. |
-
-More engines are planned. If you would like a game supported, open a
-[game request](https://github.com/Yamato6/VNRevival/issues/new/choose).
-
-## Download and play
-
-1. Download the package for your system from the
-   [latest release](https://github.com/Yamato6/VNRevival/releases/latest):
-   a `.zip` for Windows, a `.dmg` for macOS 11 or newer (Intel and Apple
-   Silicon), or an `.AppImage` or `.tar.gz` for Linux.
-2. Open VNRevival and click **Add game…**, then choose the folder where
-   your game is installed (for Pure Mail, the one with `PMAIL.EXE` and
-   the `PACK` folder; for Large PonPon, the one with `MAIN.EXE`,
-   `MAINSYS.INI` and `PACK`; for 果てしなく青い, the one with
-   `AO_VO.exe`, `AO_VO.TSD` and the `DATA*.TCD` files; for Snow Radish
-   Vacation, the one with `OF_ADV3.EXE`, `OF_ADV3.INI` and `PACK`; for
-   妹でいこう！, the one with `MainSystem.exe`, `GAME.INI` and the `pack`
-   and `module` folders; for ぷれじゃ〜ボックス, the one with `pleasure.exe`,
-   `OF_ADV21.INI` and `pack`; for サマー・ラディッシュ・バケーション！！, the
-   one with `SummerRadish.exe` and the `PACK` and `module` folders).
-3. Click the game to play.
-
-The packages are not signed by Microsoft or notarised by Apple, so the
-first launch may need *Run anyway* (Windows) or *Open Anyway* (macOS);
-the manual shows how. Your settings, saves and mods are kept in your
-user folder (`%APPDATA%\VNRevival` on Windows), and the game's own
-folder is only read.
-
-From a terminal, `vnrevival run "<game folder>"` goes straight to a
-game, `vnrevival detect "<folder>"` tells which game a folder holds, and
-`vnrevival --help` lists the other options.
-
-The **[user manual](docs/MANUAL.md)** explains everything else:
-controls, saves, every setting, fonts, where your files are kept, and
-what to do if something goes wrong.
+</details>
 
 ## Building from source
 
@@ -203,39 +288,39 @@ cd VNRevival
 cargo run --release
 ```
 
+```
+ VNTools-rs                       VNRevival
+ ┌──────────────────────┐        ┌───────────────────────────────────────┐
+ │ format readers:      │        │ vnr-adv2  vnr-lpp  vnr-tcd3  vnr-adv3 │
+ │ archives, images,    │ ─────► │ vnr-mainsystem  vnr-pbox  vnr-summer… │
+ │ audio, scripts,      │        │          │ one crate per engine       │
+ │ video                │        │          ▼                            │
+ └──────────────────────┘        │ vnr-core: window, drawing, sound,     │
+                                 │ text, shared interface                │
+                                 │          │                            │
+                                 │          ▼                            │
+                                 │ vnrevival: the program                │
+                                 └───────────────────────────────────────┘
+```
+
 **[docs/DEVELOPING.md](docs/DEVELOPING.md)** covers the architecture,
 the per-system dependencies, tests with real game data, the command
-line, and how releases are made. Format readers live in the companion
-project **[VNTools-rs](https://github.com/Yamato6/VNTools-rs)**, which
-also has extraction tools and reverse-engineering notes.
+line, and how releases are made. The format readers live in the
+companion project **[VNTools-rs](https://github.com/Yamato6/VNTools-rs)**,
+which also has extraction tools and reverse-engineering notes.
 
-Contributions are welcome. Please read
-[CONTRIBUTING.md](CONTRIBUTING.md) first.
+Contributions are welcome; please read [CONTRIBUTING.md](CONTRIBUTING.md)
+first. Open items are in [docs/ROADMAP.md](docs/ROADMAP.md) and settled
+choices in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Roadmap
 
-The open items of each game are in [docs/ROADMAP.md](docs/ROADMAP.md),
-and the project's settled choices in [docs/DECISIONS.md](docs/DECISIONS.md).
-
-1. ✅ OverflowADV2 formats in VNTools-rs: images, audio, script bytecode, Indeo 5 video.
-2. ✅ Runtime core: window, rendering, input, Japanese text, audio
-   mixing, and headless runs for tests.
-3. ✅ Pure Mail complete: every engine function and effect, checked against the original program.
-4. ✅ Universal interface: library, menus, saves, history, settings,
-   extras, accessibility, interface languages.
-5. ✅ Translation mods (text). 🚧 Replacing pictures and sounds.
-6. ✅ Large PonPon complete (Overflow `MAIN.EXE`): every engine function,
-   checked against the original program, and every ending played by the tests.
-7. ✅ 果てしなく青い complete (TOPCAT TCD3): every command the scripts
-   use, checked against the original program, and every ending played by
-   the tests.
-8. ✅ Snow Radish Vacation complete (OverflowADV3): every command the
-   scripts use and every effect of the original's CPU module, checked
-   against the original program.
-9. ✅ 妹でいこう！ complete (Overflow MainSystem): every command the
-   scripts use, checked against the original program, and every
-   heroine's ending played by the tests.
-10. 🚧 More engines.
+- [x] Runtime core: window, rendering, input, Japanese text, audio mixing, headless runs for tests
+- [x] Universal interface: library, menus, saves, history, settings, extras, accessibility, languages
+- [x] Translation mods (text) — replacing pictures and sounds is in progress
+- [x] Pure Mail · Large PonPon · 果てしなく青い · Snow Radish Vacation
+- [x] 妹でいこう！ · ぷれじゃ〜ボックス · サマー・ラディッシュ・バケーション！！
+- [ ] More engines
 
 ## License
 
@@ -246,6 +331,6 @@ S. Christian Collins, the SoundFont that plays MIDI music, under the
 GeneralUser GS License v2.0.
 
 Game names, pictures and trademarks belong to their owners; the
-screenshots above show a copy of Pure Mail © Overflow. This project is
-not affiliated with Overflow, TOPCAT or any other developer or
-publisher.
+screenshots above show copies of games © Overflow and © TOPCAT. This
+project is not affiliated with Overflow, TOPCAT or any other developer
+or publisher.
