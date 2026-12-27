@@ -69,12 +69,13 @@ pub fn load_font(path: Option<&Path>) -> Result<Font, String> {
     }
 }
 
-const MENU_ITEMS: [&str; 6] = [
+const MENU_ITEMS: [&str; 7] = [
     "menu.start",
     "menu.load",
     "menu.extras",
     "menu.settings",
     "menu.library",
+    "menu.about",
     "menu.quit",
 ];
 const PAUSE_ITEMS: [&str; 10] = [
@@ -344,6 +345,10 @@ enum Screen {
     Library(library::LibraryScreen),
     Picker(library::Picker),
     Options(options::OptionsScreen),
+    /// What VNRevival is, its author and license.
+    About {
+        focus: Option<usize>,
+    },
 }
 
 /// What a screen asks for after its input.
@@ -545,8 +550,35 @@ impl Shell {
         let mut shell = Self::new(Box::new(NoGame), font, options);
         shell.launcher = Some(launcher);
         shell.started = true;
+        shell.fill_covers();
         shell.screens = vec![shell.library_screen()];
         shell
+    }
+
+    /// Stores the covers the library is missing (games added before their
+    /// backend had one), opening each such game without starting it.
+    fn fill_covers(&mut self) {
+        let Some(launcher) = &self.launcher else {
+            return;
+        };
+        for game in self.library.games() {
+            if self
+                .library
+                .cover_path(&game.root)
+                .is_none_or(|p| p.is_file())
+            {
+                continue;
+            }
+            let Ok(Some(info)) = launcher.detect(&game.root) else {
+                continue;
+            };
+            let Some(cover) = launcher.open(&info).ok().and_then(|mut s| s.cover()) else {
+                continue;
+            };
+            if let Err(e) = self.library.save_cover(&game.root, &cover) {
+                eprintln!("could not save the cover: {e}");
+            }
+        }
     }
 
     /// Gives a shell opened on a game the launcher, so that "Change game"
@@ -1273,6 +1305,7 @@ impl Shell {
                                 focus: None,
                             }),
                             "menu.library" => Action::ChangeGame,
+                            "menu.about" => Action::Push(Screen::About { focus: None }),
                             "menu.quit" => Action::Quit,
                             _ => continue,
                         });
@@ -1381,6 +1414,14 @@ impl Shell {
                     if let Some(forward) = turn.filter(|_| pages > 1) {
                         *page = (*page + if forward { 1 } else { pages - 1 }) % pages;
                         *focus = None;
+                    }
+                }
+            }
+            Screen::About { focus } => {
+                for event in input {
+                    if back(event) || list_input(event, &[about_close_rect()], focus).is_some() {
+                        actions.push(Action::Close);
+                        break;
                     }
                 }
             }
@@ -1829,6 +1870,7 @@ impl Shell {
                     slot_error(canvas, &mut self.font, panel, error);
                 }
             }
+            Screen::About { focus } => self.draw_about(canvas, *focus),
             Screen::ConfirmChoice { focus } => {
                 let panel = Rect::new(320, 250, 640, 210);
                 ui::panel(canvas, panel);
@@ -2165,6 +2207,90 @@ fn pager_rects() -> [Rect; 2] {
     [Rect::new(950, 44, 60, 42), Rect::new(1130, 44, 60, 42)]
 }
 
+/// The panel of the about screen.
+const ABOUT_PANEL: Rect = Rect::new(290, 100, 700, 520);
+
+/// Where VNRevival's pages are.
+const WEBSITE: &str = "https://yamato6.github.io/VNRevival-web/";
+
+fn about_close_rect() -> Rect {
+    Rect::new(540, ABOUT_PANEL.bottom() - 72, 200, 48)
+}
+
+impl Shell {
+    fn draw_about(&mut self, canvas: &mut ui::Surface, focus: Option<usize>) {
+        let p = ABOUT_PANEL;
+        ui::panel(canvas, p);
+        let f = &mut self.font;
+        ui::seal(canvas, f, Rect::new(p.x + 40, p.y + 36, 64, 64), "蘇", 36.0);
+        ui::label(
+            canvas,
+            f,
+            p.x + 124,
+            p.y + 30,
+            "VNRevival",
+            38.0,
+            theme::TEXT,
+        );
+        let version = concat!("v", env!("CARGO_PKG_VERSION"));
+        ui::label(
+            canvas,
+            f,
+            p.x + 126,
+            p.y + 78,
+            version,
+            ui::SMALL_SIZE,
+            theme::MUTED,
+        );
+        let width = (p.w - 80) as f32;
+        let mut y = p.y + 130;
+        let tagline = self.strings.get("about.tagline").to_string();
+        for line in self.font.wrap(&tagline, ui::TEXT_SIZE, width) {
+            ui::label(
+                canvas,
+                &mut self.font,
+                p.x + 40,
+                y,
+                &line,
+                ui::TEXT_SIZE,
+                theme::TEXT,
+            );
+            y += 30;
+        }
+        canvas.fill_rect(p.x + 40, y + 14, p.w - 80, 1, theme::BORDER);
+        y += 34;
+        let license = format!(
+            "{} · Copyright © 2026 {}",
+            env!("CARGO_PKG_LICENSE"),
+            env!("CARGO_PKG_AUTHORS")
+        );
+        let source = env!("CARGO_PKG_REPOSITORY");
+        let rows = [
+            ("about.author", env!("CARGO_PKG_AUTHORS")),
+            ("about.license", license.as_str()),
+            ("about.website", WEBSITE.trim_start_matches("https://")),
+            ("about.source", source.trim_start_matches("https://")),
+        ];
+        for (key, value) in rows {
+            let name = self.strings.get(key).to_string();
+            let f = &mut self.font;
+            ui::label(canvas, f, p.x + 40, y, &name, ui::SMALL_SIZE, theme::MUTED);
+            ui::label(canvas, f, p.x + 220, y - 2, value, 18.0, theme::TEXT);
+            y += 34;
+        }
+        y += 10;
+        let games = self.strings.get("about.games").to_string();
+        for line in self.font.wrap(&games, ui::SMALL_SIZE, width) {
+            let f = &mut self.font;
+            ui::label(canvas, f, p.x + 40, y, &line, ui::SMALL_SIZE, theme::MUTED);
+            y += 24;
+        }
+        let text = self.strings.get("common.back").to_string();
+        let state = State::of(focus == Some(0), true);
+        ui::button(canvas, &mut self.font, about_close_rect(), &text, state);
+    }
+}
+
 /// The answers of a question: yes and no.
 fn confirm_rects() -> [Rect; 2] {
     [Rect::new(380, 376, 240, 48), Rect::new(660, 376, 240, 48)]
@@ -2424,6 +2550,10 @@ mod tests {
 
         fn resolution(&self) -> (u32, u32) {
             (800, 600)
+        }
+
+        fn cover(&mut self) -> Option<Arc<Sprite>> {
+            Some(Arc::new(Sprite::from_rgb(2, 2, &[255; 12])))
         }
 
         fn start(&mut self, start: Start) -> Result<(), String> {
@@ -3457,7 +3587,7 @@ mod tests {
         // Leaving the game ends auto mode.
         assert!(!shell.auto());
         assert_eq!(log.borrow().auto, Some(false));
-        let quit = menu_rects()[5];
+        let quit = menu_rects()[6];
         let flow = step(
             &mut shell,
             &mixer,
@@ -3486,6 +3616,90 @@ mod tests {
         fn open(&self, _game: &GameInfo) -> Result<Box<dyn Session>, String> {
             Ok(Box::new(self.0.clone()))
         }
+    }
+
+    #[test]
+    fn about_opens_from_the_library_and_the_menu() {
+        let Some(font) = font() else {
+            return;
+        };
+        let dir = scratch("about");
+        let options = ShellOptions {
+            data_dir: Some(dir.join("data")),
+            saves: None,
+            font_file: None,
+        };
+        let mut shell = Shell::launcher(Box::new(FakeLauncher(Counter::default())), font, options);
+        let mixer = Mixer::new(1);
+        let mut canvas = Canvas::new(ui::WIDTH, ui::HEIGHT);
+        let about = library::about_rect();
+        step(
+            &mut shell,
+            &mixer,
+            &mut canvas,
+            &[click(about.x + 5, about.y + 5)],
+        );
+        assert!(matches!(
+            shell.screens.as_slice(),
+            [Screen::Library(_), Screen::About { .. }]
+        ));
+        let back = about_close_rect();
+        step(
+            &mut shell,
+            &mixer,
+            &mut canvas,
+            &[click(back.x + 5, back.y + 5)],
+        );
+        assert!(matches!(shell.screens.as_slice(), [Screen::Library(_)]));
+
+        let Some(font) = self::font() else {
+            return;
+        };
+        let options = ShellOptions {
+            data_dir: Some(dir.join("data")),
+            saves: None,
+            font_file: None,
+        };
+        let mut shell = Shell::new(Box::new(Counter::default()), font, options);
+        step(&mut shell, &mixer, &mut canvas, &[]);
+        let item = MENU_ITEMS.iter().position(|&k| k == "menu.about").unwrap();
+        let r = menu_rects()[item];
+        step(&mut shell, &mixer, &mut canvas, &[click(r.x + 5, r.y + 5)]);
+        assert!(matches!(shell.screens.last(), Some(Screen::About { .. })));
+        let escape = InputEvent::KeyDown(Key::Escape);
+        step(&mut shell, &mixer, &mut canvas, &[escape]);
+        assert!(matches!(
+            shell.screens.as_slice(),
+            [Screen::MainMenu { .. }]
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn missing_covers_are_stored_when_the_library_opens() {
+        let Some(font) = font() else {
+            return;
+        };
+        let dir = scratch("covers");
+        let root = dir.join("game");
+        std::fs::create_dir_all(&root).unwrap();
+        let data = dir.join("data");
+        let mut library = Library::open(Some(data.clone()));
+        let game = FakeLauncher(Counter::default())
+            .detect(&root)
+            .unwrap()
+            .unwrap();
+        library.add(&game);
+        assert!(library.cover(&root).is_none());
+        let options = ShellOptions {
+            data_dir: Some(data),
+            saves: None,
+            font_file: None,
+        };
+        let shell = Shell::launcher(Box::new(FakeLauncher(Counter::default())), font, options);
+        assert!(shell.library.cover(&root).is_some());
+        assert_eq!(shell.session().title(), "VNRevival");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -3841,6 +4055,15 @@ mod tests {
         };
         let mut shell = Shell::launcher(Box::new(FakeLauncher(Counter::default())), font, options);
         shoot(&mut shell, "01-library", &[hover(library::card_rect(1))]);
+        let about = library::about_rect();
+        shoot(&mut shell, "01-about", &[click(about.x + 5, about.y + 5)]);
+        let escape = [InputEvent::KeyDown(Key::Escape)];
+        step(
+            &mut shell,
+            &mixer,
+            &mut Canvas::new(ui::WIDTH, ui::HEIGHT),
+            &escape,
+        );
         let add = library::add_rect();
         shoot(&mut shell, "02-picker", &[click(add.x + 5, add.y + 5)]);
 

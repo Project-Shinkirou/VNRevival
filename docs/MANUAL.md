@@ -64,7 +64,9 @@ switches between a window and full screen.
 ## The library
 
 The library shows the games you have added, the last played first, each
-with a picture from the game and when you last played it.
+with a picture from the game and when you last played it. A game
+added before VNRevival could show its picture gets it the next time the
+library opens.
 
 * **Add game…** opens a folder browser. Go to the folder where the game
   is installed: for Pure Mail, the one with `PMAIL.EXE`, `OF_ADV2.INI`
@@ -82,6 +84,7 @@ with a picture from the game and when you last played it.
 * Click a game to play it.
 * The **×** on a game takes it out of the library. Its files and your
   saves are not touched.
+* **About** shows VNRevival's version, author, license and website.
 * **Settings** opens the [settings](#settings); **Quit** closes
   VNRevival.
 
@@ -94,6 +97,7 @@ Every game opens on VNRevival's main menu:
 * **Extras**: the CG gallery, the music room and scene replay.
 * **Settings**.
 * **Change game** goes back to the library.
+* **About**: VNRevival's version, author, license and website.
 * **Quit**.
 
 If you prefer the game's own title screen, set *System → At start* to

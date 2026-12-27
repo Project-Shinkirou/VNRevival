@@ -349,6 +349,28 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
     ("common.off", "Off", "No", "オフ"),
     ("common.instant", "Instant", "Instantáneo", "瞬間"),
     ("common.back", "Back", "Volver", "戻る"),
+    ("menu.about", "About", "Acerca de", "バージョン情報"),
+    (
+        "about.tagline",
+        "Plays old Japanese visual novels from your own copy, on Windows, macOS and Linux.",
+        "Juega novelas visuales japonesas antiguas desde tu propia copia, en Windows, macOS y Linux.",
+        "お持ちのゲームから、昔のビジュアルノベルを\nWindows・macOS・Linux で遊べます。",
+    ),
+    ("about.author", "Author", "Autor", "作者"),
+    ("about.license", "License", "Licencia", "ライセンス"),
+    ("about.website", "Website", "Sitio web", "ウェブサイト"),
+    (
+        "about.source",
+        "Source code",
+        "Código fuente",
+        "ソースコード",
+    ),
+    (
+        "about.games",
+        "VNRevival does not come with any game. The games and their contents belong to their makers.",
+        "VNRevival no incluye ningún juego. Los juegos y su contenido pertenecen a sus creadores.",
+        "VNRevival にゲームは含まれていません。\nゲームとその内容の権利は各メーカーに帰属します。",
+    ),
 ];
 
 /// The interface texts of one language.
