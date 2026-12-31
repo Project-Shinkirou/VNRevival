@@ -796,7 +796,7 @@ dependencies = [
 [[package]]
 name = "roukaku-byte-source"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/RoukakuEngine?rev=4dcf89ad63e3fe5d851d56c9e072863fefc8def4#4dcf89ad63e3fe5d851d56c9e072863fefc8def4"
+source = "git+https://github.com/Project-Shinkirou/RoukakuEngine?rev=0ab1e4b5dbee880bc13bc37de6c20844b2688534#0ab1e4b5dbee880bc13bc37de6c20844b2688534"
 dependencies = [
  "roukaku-core",
  "schemars",
@@ -808,7 +808,7 @@ dependencies = [
 [[package]]
 name = "roukaku-core"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/RoukakuEngine?rev=4dcf89ad63e3fe5d851d56c9e072863fefc8def4#4dcf89ad63e3fe5d851d56c9e072863fefc8def4"
+source = "git+https://github.com/Project-Shinkirou/RoukakuEngine?rev=0ab1e4b5dbee880bc13bc37de6c20844b2688534#0ab1e4b5dbee880bc13bc37de6c20844b2688534"
 dependencies = [
  "blake3",
  "hex",
@@ -825,7 +825,7 @@ dependencies = [
 [[package]]
 name = "roukaku-media-core"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/RoukakuEngine?rev=4dcf89ad63e3fe5d851d56c9e072863fefc8def4#4dcf89ad63e3fe5d851d56c9e072863fefc8def4"
+source = "git+https://github.com/Project-Shinkirou/RoukakuEngine?rev=0ab1e4b5dbee880bc13bc37de6c20844b2688534#0ab1e4b5dbee880bc13bc37de6c20844b2688534"
 dependencies = [
  "roukaku-byte-source",
  "roukaku-core",
@@ -838,7 +838,7 @@ dependencies = [
 [[package]]
 name = "roukaku-property-derive"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/RoukakuEngine?rev=4dcf89ad63e3fe5d851d56c9e072863fefc8def4#4dcf89ad63e3fe5d851d56c9e072863fefc8def4"
+source = "git+https://github.com/Project-Shinkirou/RoukakuEngine?rev=0ab1e4b5dbee880bc13bc37de6c20844b2688534#0ab1e4b5dbee880bc13bc37de6c20844b2688534"
 dependencies = [
  "proc-macro2",
  "quote",

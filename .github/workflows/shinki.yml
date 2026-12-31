@@ -22,9 +22,9 @@ permissions:
 jobs:
   check:
     if: github.event_name != 'push' && !inputs.apple
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@556cf2803f208d3401d52eed418ab91c7135a742
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@0799e98441e2d7ae71405dd9f212df2a72a4225e
     with:
-      corekit-rev: 556cf2803f208d3401d52eed418ab91c7135a742
+      corekit-rev: 0799e98441e2d7ae71405dd9f212df2a72a4225e
       runner: windows-2022
       target: x86_64-pc-windows-msvc
       mode: standalone
@@ -41,9 +41,9 @@ jobs:
       fail-fast: false
       matrix:
         target: [aarch64-apple-darwin, aarch64-apple-ios]
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@556cf2803f208d3401d52eed418ab91c7135a742
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@0799e98441e2d7ae71405dd9f212df2a72a4225e
     with:
-      corekit-rev: 556cf2803f208d3401d52eed418ab91c7135a742
+      corekit-rev: 0799e98441e2d7ae71405dd9f212df2a72a4225e
       runner: macos-15-intel
       target: ${{ matrix.target }}
       mode: ${{ endsWith(matrix.target, '-ios') && 'signed-input' || 'standalone' }}
@@ -125,9 +125,9 @@ jobs:
       max-parallel: 2
       fail-fast: false
       matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@556cf2803f208d3401d52eed418ab91c7135a742
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@0799e98441e2d7ae71405dd9f212df2a72a4225e
     with:
-      corekit-rev: 556cf2803f208d3401d52eed418ab91c7135a742
+      corekit-rev: 0799e98441e2d7ae71405dd9f212df2a72a4225e
       runner: ${{ matrix.runner }}
       target: ${{ matrix.target }}
       mode: ${{ matrix.mobile && 'signed-input' || 'standalone' }}
@@ -145,9 +145,9 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@556cf2803f208d3401d52eed418ab91c7135a742
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@0799e98441e2d7ae71405dd9f212df2a72a4225e
     with:
-      corekit-rev: 556cf2803f208d3401d52eed418ab91c7135a742
+      corekit-rev: 0799e98441e2d7ae71405dd9f212df2a72a4225e
       plugin-id: VNRevival
       attribution: ${{ needs.preflight.outputs.attribution }}
       targets: ${{ needs.preflight.outputs.targets }}

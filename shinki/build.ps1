@@ -6,7 +6,7 @@ $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $env:CARGO_PROFILE_DEV_DEBUG='0'
 $kit=(Resolve-Path ./corekit).Path
-if ((git -C $kit rev-parse HEAD) -ne 'c727bf162d479431254d859184dfad5d27778a6a'){throw 'Check CoreKit revision'}
+if ((git -C $kit rev-parse HEAD) -ne '0799e98441e2d7ae71405dd9f212df2a72a4225e'){throw 'Check CoreKit revision'}
 $path=Join-Path (Split-Path $PSScriptRoot) 'shinki-new-build.lock'
 $lock=$null
 for($i=0; $i -lt $Attempts; $i++){
