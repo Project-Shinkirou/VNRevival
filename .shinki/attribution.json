@@ -1,6 +1,6 @@
 {
   "adapter_branch": "shinki",
-  "release_sequence": 3,
+  "release_sequence": 4,
   "upstream_identity": {
     "repo": "https://github.com/Yamato6/VNRevival",
     "ref_kind": "tag",
